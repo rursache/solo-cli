@@ -1,4 +1,4 @@
-## [Unreleased]
+## [1.9.0]
 
 SOLO.ro redesigned the Cheltuieli tab on 4 December 2026 and moved expenses, the processing queue and rejected documents to new endpoints. solo-cli now follows them
 
