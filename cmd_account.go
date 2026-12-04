@@ -15,7 +15,6 @@ import (
 
 var isoDateRe = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}`)
 
-// dateOnly keeps the YYYY-MM-DD prefix of a server timestamp
 func dateOnly(s string) string {
 	if isoDateRe.MatchString(s) {
 		return s[:10]
@@ -30,8 +29,6 @@ func strOrEmpty(s *string) string {
 	return *s
 }
 
-// lastColumn appends a document code as a new last tab-separated column,
-// left out when the server has none so the existing columns stay as they were
 func lastColumn(code string) string {
 	if code == "" {
 		return ""
@@ -39,8 +36,6 @@ func lastColumn(code string) string {
 	return "\t" + code
 }
 
-// rejectedRef names a rejected document in the warnings by the id the
-// delete commands take and its document code
 func rejectedRef(id int, code string) string {
 	if code == "" {
 		return fmt.Sprintf(" (ID: %d)", id)
@@ -122,8 +117,6 @@ func listRegistrationDocuments(c *client.Client) {
 	}
 }
 
-// downloadRegistrationSection saves the files of one Documente PFA section:
-// the archive when it has several, like the web offers, else the single file
 func downloadRegistrationSection(c *client.Client, typeCode string, flags cmdFlags) {
 	sections, err := c.ListRegistrationDocuments()
 	if err != nil {
@@ -162,8 +155,6 @@ func downloadRegistrationSection(c *client.Client, typeCode string, flags cmdFla
 	exitErr(fmt.Errorf("no Documente PFA section %q, the last column of solo-cli documents pfa lists them", typeCode))
 }
 
-// documentBaseName finds a file name for a document code in the declaration
-// and PFA lists, falling back to the code itself
 func documentBaseName(c *client.Client, code string) string {
 	name := ""
 	if docs, err := c.ListTaxDeclarations(); err == nil {
@@ -208,47 +199,6 @@ func downloadDocument(c *client.Client, code string, flags cmdFlags) {
 	}
 }
 
-const expensesUsage = "Usage: solo-cli expenses [rejected | download <code> [-o path] [-f]]"
-
-// runExpensesCmd validates the expenses subcommands before signing in
-func runExpensesCmd(args []string) {
-	if len(args) == 0 {
-		withPagedClient(runExpenses)
-		return
-	}
-	switch args[0] {
-	case "rejected":
-		if len(args) > 1 {
-			exitErr(fmt.Errorf("unexpected argument %q\n%s", args[1], expensesUsage))
-		}
-		withPagedClient(listRejectedExpenses)
-	case "download", "dl":
-		downloadExpenseDocument(args[1:])
-	default:
-		exitErr(fmt.Errorf("unknown expenses subcommand %q\n%s", args[0], expensesUsage))
-	}
-}
-
-func downloadExpenseDocument(args []string) {
-	flags, err := parseCmdFlags(args)
-	if err != nil {
-		exitErr(err)
-	}
-	if len(flags.Args) != 1 {
-		exitErr(fmt.Errorf("missing document code\nUsage: solo-cli expenses download <DocumentCode> [-o path] [-f]"))
-	}
-	code := flags.Args[0]
-	c, _ := setupClient()
-	fmt.Fprintf(os.Stderr, "Downloading expense document %s...\n", code)
-	f, err := c.DownloadFinancialDocument(code)
-	if err != nil {
-		exitErr(err)
-	}
-	if err := saveDownload(f, code, flags); err != nil {
-		exitErr(err)
-	}
-}
-
 func runReport(args []string) {
 	flags, err := parseCmdFlags(args)
 	if err != nil {
@@ -285,7 +235,6 @@ func runReport(args []string) {
 
 const companyUsage = "Usage: solo-cli company [mentions [set <text> | clear] [-y]]"
 
-// runCompanyCmd validates the company subcommands before signing in
 func runCompanyCmd(args []string) {
 	if len(args) == 0 {
 		withClient(runCompany)
@@ -335,7 +284,6 @@ func runCompanyCmd(args []string) {
 	}
 }
 
-// setInvoiceMentions saves mentions, nil clearing them, after a confirmation
 func setInvoiceMentions(c *client.Client, current string, mentions *string, yes bool) error {
 	question := "Remove the invoice mentions from every future invoice?"
 	done := "Invoice mentions cleared"
@@ -357,8 +305,6 @@ func setInvoiceMentions(c *client.Client, current string, mentions *string, yes 
 	return nil
 }
 
-// printCompanyExtras appends the VIES state and the bank accounts to the
-// company output. Both are best effort, a failure only warns on stderr
 func printCompanyExtras(c *client.Client) {
 	if vies, err := c.GetViesProfile(c.CompanyID); err != nil {
 		fmt.Fprintf(os.Stderr, "Warning: %v\n", err)

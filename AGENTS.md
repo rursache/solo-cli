@@ -5,8 +5,8 @@
 solo-cli is a Go CLI and terminal UI (TUI) application for [SOLO.ro](https://solo.ro), an online accounting platform used by Romanian freelancers (PFA - Persoana Fizica Autorizata). It provides both a command-line interface for scripting and piping, and an interactive Bubble Tea-based TUI with tabbed navigation.
 
 Key capabilities:
-- View dashboard summary (revenues, expenses, taxes per year) and active account alerts
-- List and browse revenues/invoices, expenses, queued documents, and e-Factura (national electronic invoicing)
+- View dashboard summary (revenues, expenses, taxes per year, expense documents processing and rejected) and active account alerts
+- List and browse revenues/invoices, expenses (filtered by year, deductibility, category group or source, with deductibility details and amortization), queued documents, and e-Factura (national electronic invoicing)
 - Invoice details, PDF/XML/original downloads, mark paid or unpaid, delete the newest invoice
 - e-Factura status of issued invoices, manual and expedited sending, sending preferences
 - Calculate CAS/CASS/income tax breakdown with bracket thresholds and surplus hints, compared with SOLO's own estimate
@@ -24,8 +24,8 @@ Repository: `github.com/rursache/solo-cli`
 
 Package-level map (read the actual files for details, names are self-describing):
 
-- **root** (`main` package): CLI entry point, command routing and help (`main.go`), the original command handlers (`commands.go`: summary, revenues, expenses, queue, efactura list, company, taxes, upload), one `cmd_*.go` per newer area (`cmd_revenues.go` revenue documents, `cmd_invoices.go`, `cmd_efactura.go`, `cmd_taxes.go` SOLO estimate, `cmd_declaration.go`, `cmd_alerts.go`, `cmd_account.go` documents, downloads, report, company extras, subscription, referral, clients, rates), shared flag/confirm/download helpers (`cliutil.go`), auth/client setup with the 2FA prompt (`setup.go`), AI skill installer (`skills.go`), e2e tests (`e2e_test.go` plus `cmd_*_test.go` that reuse its harness)
-- **`client/`**: SOLO.ro API client. One file per resource with its types (revenues, revenue_documents, invoices, einvoice, efactura, expenses, company, company_discover, vies, bank_accounts, documents, reports, tax_estimate, tax_declaration, alerts, subscription, referral, customers, exchange_rates, upload), auth in `sso.go` + `htmlform.go` + `cookies.go`, shared HTTP plumbing in `http.go`, `envelope.go` (Ok and Status envelopes), `download.go`, `lenient.go` (number/bool/string decoding that tolerates type drift) and `timezone.go` (embedded Europe/Bucharest), mock data for demo mode in `demo.go`, live/schema tests behind the `live` build tag
+- **root** (`main` package): CLI entry point, command routing and help (`main.go`), the original command handlers (`commands.go`: summary, revenues, efactura list, company, taxes, upload), one `cmd_*.go` per newer area (`cmd_expenses.go` expenses, filters, show, rejected, downloads, queue and the summary document counts, `cmd_revenues.go` revenue documents, `cmd_invoices.go`, `cmd_efactura.go`, `cmd_taxes.go` SOLO estimate, `cmd_declaration.go`, `cmd_alerts.go`, `cmd_account.go` documents, downloads, report, company extras, subscription, referral, clients, rates), shared flag/confirm/download helpers (`cliutil.go`), auth/client setup with the 2FA prompt (`setup.go`), AI skill installer (`skills.go`), e2e tests (`e2e_test.go` plus `cmd_*_test.go` that reuse its harness)
+- **`client/`**: SOLO.ro API client. One file per resource with its types (revenues, revenue_documents, processing_documents, invoices, einvoice, efactura, expenses, company, company_discover, vies, bank_accounts, documents, reports, tax_estimate, tax_declaration, alerts, subscription, referral, customers, exchange_rates, upload), auth in `sso.go` + `htmlform.go` + `cookies.go`, shared HTTP plumbing in `http.go`, `envelope.go` (Ok and Status envelopes), `download.go`, `lenient.go` (number/bool/string decoding that tolerates type drift) and `timezone.go` (embedded Europe/Bucharest), mock data for demo mode in `demo.go`, live/schema tests behind the `live` build tag
 - **`config/`**: config.json handling (`config.go`) and taxes.json with `DefaultTaxConfig()` (`taxes.go`)
 - **`taxes/`**: pure tax calculation engine, no I/O
 - **`tui/`**: Bubble Tea UI. Elm-style split (`model.go`, `update.go`, `view.go`, `fetch.go`, `mouse.go`), one `tab_*.go` per tab, styles in `styles.go`
@@ -77,11 +77,16 @@ All API endpoints are under `https://falcon.solo.ro`:
 | `/proxy/accounting/e-invoice/expedited-send/{code}` | POST | Send a scheduled e-Factura now |
 | `/proxy/accounting/e-invoice/settings` | GET | SPV connection and sending preferences |
 | `/proxy/accounting/e-invoice/settings/update` | POST | Save SendingDelayDays and SendContactInfo |
-| `/proxy/accounting/expenses/list` | POST | List expenses |
-| `/proxy/accounting/expenses/summary` | GET | Expense document counts |
-| `/proxy/accounting/expenses/queued` | POST | List queued documents |
-| `/proxy/accounting/expenses/rejected` | POST | List rejected expenses |
-| `/proxy/accounting/expenses/{id}` | DELETE | Delete a queued or rejected expense document |
+| `/proxy/accounting/expenses/processed` | POST | List expenses, list body plus `Deductibilities` (`Full`, `Partial`, `None`, `Amortization`, anything else is a 500), `CategoryGroupIds`, `TransactionSourceIds`, `FiscalYears`, always sent as arrays |
+| `/proxy/accounting/expenses/filter-options` | GET | Category groups and sources with the ids the filters take |
+| `/proxy/accounting/expenses/{UniqueCode}/deductibility` | GET | Per rate deductibility breakdown of one expense |
+| `/api/processing-documents/list` | POST | Expense documents being processed, uploads (`falcon-raw`) and e-Factura (`spv`), real `TotalResults` |
+| `/api/processing-documents/rejected` | POST | Rejected expense documents with the reason fields and `AllowResubmit` |
+| `/api/processing-documents/summary` | GET | Processing document counts per source |
+| `/api/processing-documents/rejected-summary` | GET | Rejected counts, `ToResolve` and `JustSoYouKnow` |
+| `/api/processing-documents/{findoc}/file` | GET | File name and a short lived S3 `DownloadUrl`, works for registered expenses through `FindocsDocumentCode` |
+| `/api/processing-documents/{findoc}/download` | GET | The document itself, `?original=true` for the e-Factura XML |
+| `/api/processing-documents/{findoc}` | DELETE | Delete a queued or rejected upload, `{"Ok":bool}`, never sent for `spv` documents |
 | `/proxy/accounting/tax-declaration/tax-estimate/{year}` | GET | SOLO's CAS/CASS/income tax estimate |
 | `/proxy/accounting/tax-declaration/tax-dashboard/{year}` | GET | Declaratia Unica status and taxes |
 | `/proxy/accounting/vat/alert-status` | GET | VAT threshold alert |
@@ -107,7 +112,9 @@ All API endpoints are under `https://falcon.solo.ro`:
 | `/api/local-storage/upload/{uploadID}` | POST | Multipart file upload |
 | `/api/financial-documents/save/{expenses or revenues}/{uploadID}` | POST | Confirm uploaded document |
 
-List endpoints accept JSON bodies with `StartIndex`, `MaxResults`, `SearchText`, `SortBy`, and `SortAsc` fields. `TotalResults` cannot be trusted: revenues, expenses, queued, rejected and customers send `null`, e-Factura sends the length of the returned page. `client.fetchAll` (CLI) and the TUI (`listMore` per tab) keep paging while pages come back full when the total is null or from e-Factura, a non-null total from any other list still ends paging once reached. `revenues/list` search does not match invoice codes, `client.FindRevenueByCode` pages the list instead. Invoice dates carry a `+02:00`/`+03:00` offset and request dates are sent as Bucharest midnight (`client.InvoiceAPIDate`)
+The pre December 2026 expense endpoints (`expenses/list`, `expenses/queued`, `expenses/rejected`, `DELETE expenses/{id}`) still answer but the web no longer uses them, `expenses/list` returns the new fields empty and the old queue misses e-Factura documents. `expenses/summary` still answers but its numbers are no longer counts, use the `processing-documents` summaries. Do not go back to them
+
+List endpoints accept JSON bodies with `StartIndex`, `MaxResults`, `SearchText`, `SortBy`, and `SortAsc` fields. `TotalResults` cannot be trusted: revenues, expenses (`expenses/processed`), revenue queued and rejected and customers send `null`, e-Factura sends the length of the returned page, `processing-documents/list` and `rejected` send the real total. `client.fetchAll` (CLI) and the TUI (`listMore` per tab) keep paging while pages come back full when the total is null or from e-Factura, a non-null total from any other list still ends paging once reached. `revenues/list` search does not match invoice codes, `client.FindRevenueByCode` pages the list instead. Invoice dates carry a `+02:00`/`+03:00` offset and request dates are sent as Bucharest midnight (`client.InvoiceAPIDate`)
 
 ### TUI Architecture
 
@@ -115,10 +122,10 @@ The TUI is built with [Bubble Tea](https://github.com/charmbracelet/bubbletea) (
 
 - **Tabs**: Dashboard, Revenues, Expenses, e-Factura, Queue, Taxes, Chart
 - **Navigation**: Tab/arrow keys switch tabs, j/k or arrow keys navigate lists, `[` and `]` switch year on Dashboard, Taxes and Chart, `r` refreshes all data (a no-op in demo mode)
-- **Queue delete**: `d` (or Delete) stores the selected document in `confirmDelete` and the help row asks `Delete <name>? y/n`. The next key decides: `y` deletes, anything else (and any click) cancels. Backspace never deletes. In demo mode the delete removes the item locally instead of calling the API
+- **Queue delete**: `d` (or Delete) stores the selected document in `confirmDelete` and the help row asks `Delete <name>? y/n`. The next key decides: `y` deletes, anything else (and any click) cancels. Backspace never deletes. In demo mode the delete removes the item locally instead of calling the API. e-Factura (`spv`) documents never get the prompt, the help row shows a notice instead (`m.notice`, cleared by the next key or click)
 - **Data loading**: All data is fetched concurrently on init via `tea.Batch`. Loading is complete when summary, revenues, expenses, rejected expenses, rejected revenues, queue, and efactura data are all present. Company, CAEN codes, alerts, the Declaratia Unica status and the SOLO tax estimate are best effort: a failed call hides their block and never sets `m.err`
 - **Dashboard notices**: a panel beside the summary box (stacked below it on narrow terminals, only if it still fits the body height) with the Declaratia Unica status of the last fiscal year (label and deadline via `client.DeadlineText`) and `GetAlerts().Active()`
-- **Taxes tab**: Scrollable view of the full tax breakdown (CAS, CASS, income tax, totals, effective rate, threshold buffers, and surplus hints) followed by the SOLO estimate box from `GetTaxEstimate`. Scroll with j/k or arrow keys. Recount `taxesLines` (`updateTaxesLines`) whenever the content changes
+- **Taxes tab**: Scrollable view of the full tax breakdown (CAS, CASS, income tax, totals, effective rate, threshold buffers, and surplus hints) followed by the SOLO estimate box from `GetTaxEstimate`, which ends with the server computed protocol allowance (`NetProfitAllowance`) and `TaxSaving`. Scroll with j/k or arrow keys. Recount `taxesLines` (`updateTaxesLines`) whenever the content changes
 - **Year scoped data and stale responses**: `[`, `]` and year clicks call `fetchYear`, which refetches the summary and the tax estimate together. `summaryMsg` and `taxEstimateMsg` both drop responses for a year other than `m.year`. The first summary and a refresh (which resets `estimateYear`) request the estimate from the `summaryMsg` handler
 - **Rejected warning blocks**: Revenues and Expenses render the same block above the list (`tui/rejected.go`, capped at three documents). `rejectedBlockHeight` is the single source for `tabViewportSize` and `listChromeShift`, keep the rendered block and that height in sync
 - **Viewport scrolling**: Lists use a manual viewport (offset + size) rather than the Bubble Tea viewport component.

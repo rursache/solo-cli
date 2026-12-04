@@ -9,14 +9,6 @@ import (
 	"testing"
 )
 
-// Schema drift detection: Go's JSON decoding leaves silent zero values when
-// the API renames or removes a field, so a wrong number would never error.
-// These tests fetch the raw payloads and verify every field our structs map
-// still exists, pinpointing drift the moment SOLO.ro changes their API
-
-// assertSchema verifies every JSON key the struct expects exists in the live
-// payload. Non-pointer fields are required, pointer fields are optional (the
-// API legitimately omits or nulls them). Recurses into nested structs
 func assertSchema(t *testing.T, raw json.RawMessage, typ reflect.Type, path string) {
 	t.Helper()
 	var obj map[string]json.RawMessage
@@ -50,16 +42,19 @@ func assertSchema(t *testing.T, raw json.RawMessage, typ reflect.Type, path stri
 	}
 }
 
-// rawItems decodes a list payload into raw per-item JSON
 type rawItems struct {
 	Items []json.RawMessage `json:"Items"`
 }
 
-// fetchRawList POSTs a list endpoint and returns the raw items
 func fetchRawList(t *testing.T, c *Client, path, referer string) []json.RawMessage {
 	t.Helper()
+	return fetchRawListBody(t, c, path, referer, newListRequest(0, 3, ""))
+}
+
+func fetchRawListBody(t *testing.T, c *Client, path, referer string, body any) []json.RawMessage {
+	t.Helper()
 	var raw json.RawMessage
-	if err := c.doJSON("POST", path, referer, newListRequest(0, 3, ""), &raw); err != nil {
+	if err := c.doJSON("POST", path, referer, body, &raw); err != nil {
 		t.Fatalf("fetching %s: %v", path, err)
 	}
 	var list rawItems
@@ -92,28 +87,107 @@ func TestLiveSchemaRevenues(t *testing.T) {
 func TestLiveSchemaExpenses(t *testing.T) {
 	c := liveClient(t)
 
-	items := fetchRawList(t, c, "/proxy/accounting/expenses/list", "/expenses")
+	items := fetchRawListBody(t, c, "/proxy/accounting/expenses/processed", "/expenses", newExpenseListRequest(0, 30, "", ExpenseFilter{}))
 	if len(items) == 0 {
 		t.Skip("no expenses on account, cannot check item schema")
 	}
 	assertSchema(t, items[0], reflect.TypeOf(Expense{}), "expense")
+	for _, raw := range items {
+		var probe struct{ Amortization json.RawMessage }
+		json.Unmarshal(raw, &probe)
+		if len(probe.Amortization) > 0 && string(probe.Amortization) != "null" {
+			assertSchema(t, probe.Amortization, reflect.TypeOf(ExpenseAmortization{}), "expense.Amortization")
+			break
+		}
+	}
+
+	var opts json.RawMessage
+	if err := c.doJSON("GET", "/proxy/accounting/expenses/filter-options", "/expenses", nil, &opts); err != nil {
+		t.Fatal(err)
+	}
+	assertSchema(t, opts, reflect.TypeOf(ExpenseFilterOptions{}), "filterOptions")
+	var lists struct{ CategoryGroups, Sources []json.RawMessage }
+	json.Unmarshal(opts, &lists)
+	for name, items := range map[string][]json.RawMessage{"CategoryGroups": lists.CategoryGroups, "Sources": lists.Sources} {
+		if len(items) > 0 {
+			assertSchema(t, items[0], reflect.TypeOf(ExpenseFilterOption{}), "filterOptions."+name)
+		}
+	}
+
+	var e Expense
+	json.Unmarshal(items[0], &e)
+	var ded json.RawMessage
+	if err := c.doJSON("GET", "/proxy/accounting/expenses/"+e.UniqueCode+"/deductibility", "/expenses", nil, &ded); err != nil {
+		t.Fatalf("deductibility of %s: %v", e.UniqueCode, err)
+	}
+	assertSchema(t, ded, reflect.TypeOf(ExpenseDeductibility{}), "deductibility")
 }
 
-func TestLiveSchemaQueueAndRejected(t *testing.T) {
+func TestLiveSchemaProcessingDocuments(t *testing.T) {
 	c := liveClient(t)
 
-	queued := fetchRawList(t, c, "/proxy/accounting/expenses/queued", "/expenses")
+	queued := fetchRawListBody(t, c, "/api/processing-documents/list", "/expenses", processingRequest{MaxResults: 3, SortAsc: true})
 	if len(queued) > 0 {
-		assertSchema(t, queued[0], reflect.TypeOf(QueuedExpense{}), "queued")
+		assertSchema(t, queued[0], reflect.TypeOf(ProcessingDocument{}), "processing")
 	} else {
 		t.Log("queue empty, item schema not checked")
 	}
 
-	rejected := fetchRawList(t, c, "/proxy/accounting/expenses/rejected", "/expenses")
+	rejected := fetchRawListBody(t, c, "/api/processing-documents/rejected", "/expenses", struct{ StartIndex, MaxResults int }{0, 3})
 	if len(rejected) > 0 {
-		assertSchema(t, rejected[0], reflect.TypeOf(RejectedExpense{}), "rejected")
+		assertSchema(t, rejected[0], reflect.TypeOf(RejectedDocument{}), "rejected")
 	} else {
-		t.Log("no rejected expenses, item schema not checked")
+		t.Log("no rejected expense documents, item schema not checked")
+	}
+
+	for path, typ := range map[string]reflect.Type{
+		"/api/processing-documents/summary":          reflect.TypeOf(ProcessingSummary{}),
+		"/api/processing-documents/rejected-summary": reflect.TypeOf(RejectedSummary{}),
+	} {
+		var raw json.RawMessage
+		if err := c.doJSON("GET", path, "/expenses", nil, &raw); err != nil {
+			t.Fatalf("%s: %v", path, err)
+		}
+		assertSchema(t, raw, typ, path)
+	}
+
+	all, err := c.ListAllProcessingDocuments(100, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := c.GetProcessingSummary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.TotalDocuments != len(all) {
+		t.Errorf("processing summary says %d documents, the list has %d", s.TotalDocuments, len(all))
+	}
+	bySource := 0
+	for _, b := range s.BySource {
+		bySource += b.Count
+	}
+	if bySource != s.TotalDocuments {
+		t.Errorf("BySource adds up to %d, TotalDocuments is %d", bySource, s.TotalDocuments)
+	}
+
+	rejectedAll, err := c.ListAllRejectedDocuments(100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rs, err := c.GetRejectedSummary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rs.Total() != len(rejectedAll) {
+		t.Errorf("rejected summary says %d documents, the list has %d", rs.Total(), len(rejectedAll))
+	}
+
+	if len(all) > 0 {
+		var raw json.RawMessage
+		if err := c.doJSON("GET", "/api/processing-documents/"+all[0].DocumentUniqueCode+"/file", "/expenses", nil, &raw); err != nil {
+			t.Fatal(err)
+		}
+		assertSchema(t, raw, reflect.TypeOf(ProcessingDocumentFile{}), "processingFile")
 	}
 }
 
@@ -168,7 +242,6 @@ func TestLiveSchemaCAENCodes(t *testing.T) {
 	}
 	assertSchema(t, raw[0], reflect.TypeOf(CAENCode{}), "caen")
 
-	// Exactly one code must be the primary activity
 	codes, err := c.GetCAENCodes(id)
 	if err != nil {
 		t.Fatal(err)
@@ -183,10 +256,6 @@ func TestLiveSchemaCAENCodes(t *testing.T) {
 		t.Errorf("primary CAEN codes = %d, want exactly 1", primaries)
 	}
 }
-
-// Consistency: the same numbers reached through different endpoints must
-// agree, otherwise the dashboard and the tax calculator would silently
-// diverge from the per-section summaries
 
 func TestLiveYearParameterRespected(t *testing.T) {
 	c := liveClient(t)
@@ -214,34 +283,11 @@ func TestLiveCountsSchemaAndConsistency(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Schema of the two counts endpoints
 	var raw json.RawMessage
 	if err := c.doJSON("GET", "/proxy/accounting/revenues/summary", "/", nil, &raw); err != nil {
 		t.Fatal(err)
 	}
 	assertSchema(t, raw, reflect.TypeOf(RevenueCounts{}), "revenueCounts")
-
-	if err := c.doJSON("GET", "/proxy/accounting/expenses/summary", "/", nil, &raw); err != nil {
-		t.Fatal(err)
-	}
-	assertSchema(t, raw, reflect.TypeOf(ExpenseCounts{}), "expenseCounts")
-
-	// Consistency: the queued documents count must agree with the queue
-	// list, which both the TUI Queue tab and the dashboard banner rely on.
-	// Note: the dashboard's ExpensesAwaitingReview is NOT the queue size
-	// (verified live: 3 queued docs with the field at 0), so it is not
-	// compared here
-	expCounts, err := c.GetExpenseCounts(0)
-	if err != nil {
-		t.Fatalf("GetExpenseCounts: %v", err)
-	}
-	queue, err := c.ListQueuedExpenses(0, 100, "")
-	if err != nil {
-		t.Fatalf("ListQueuedExpenses: %v", err)
-	}
-	if expCounts.QueuedExpenses != len(queue.Items) {
-		t.Errorf("queued count %d disagrees with queue list length %d", expCounts.QueuedExpenses, len(queue.Items))
-	}
 
 	if _, err := c.GetRevenueCounts(0); err != nil {
 		t.Fatalf("GetRevenueCounts: %v", err)
@@ -249,8 +295,6 @@ func TestLiveCountsSchemaAndConsistency(t *testing.T) {
 	t.Logf("dashboard awaiting review: revenues %d, expenses %d", summary.RevenuesAwaitingReview, summary.ExpensesAwaitingReview)
 }
 
-// Pins what TotalResults means per list, the paging code relies on it:
-// e-Factura sends the page length, revenues and expenses send null
 func TestLiveListTotals(t *testing.T) {
 	c := liveClient(t)
 
@@ -266,7 +310,7 @@ func TestLiveListTotals(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	exp, err := c.ListExpenses(0, 3, "")
+	exp, err := c.ListExpenses(0, 3, "", ExpenseFilter{})
 	if err != nil {
 		t.Fatal(err)
 	}

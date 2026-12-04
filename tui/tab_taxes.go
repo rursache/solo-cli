@@ -3,19 +3,16 @@ package tui
 import (
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 
 	"solo-cli/taxes"
 )
 
-// renderTaxesViewport wraps renderTaxes in a manual scroll window sized to
-// the terminal height
 func (m Model) renderTaxesViewport() string {
 	content := m.renderTaxes()
 	lines := strings.Split(content, "\n")
-	// The scroll hint line is the taxes tab's only chrome inside the body
 	availHeight := m.bodyHeight() - 1
-	// Clamp scroll
 	maxScroll := len(lines) - availHeight
 	if maxScroll < 0 {
 		maxScroll = 0
@@ -23,7 +20,6 @@ func (m Model) renderTaxesViewport() string {
 	if m.taxesScroll > maxScroll {
 		m.taxesScroll = maxScroll
 	}
-	// Slice visible lines
 	end := m.taxesScroll + availHeight
 	if end > len(lines) {
 		end = len(lines)
@@ -49,7 +45,6 @@ func (m Model) renderTaxes() string {
 	t := m.taxBreakdown
 	var b strings.Builder
 
-	// Header
 	yearStr := ""
 	if m.summary != nil {
 		yearStr = fmt.Sprintf(" (%d)", m.summary.Year)
@@ -57,7 +52,6 @@ func (m Model) renderTaxes() string {
 	b.WriteString(TitleStyle.Render(fmt.Sprintf("Tax Breakdown%s", yearStr)))
 	b.WriteString("\n")
 
-	// Net income summary
 	incomeContent := fmt.Sprintf(
 		"%s %s\n%s %s\n%s %s (%.1f @ %.0f RON salariu minim brut)",
 		SummaryLabelStyle.Render("Total Revenues:"),
@@ -72,7 +66,6 @@ func (m Model) renderTaxes() string {
 	b.WriteString(CompactBoxStyle.Render(incomeContent))
 	b.WriteString("\n")
 
-	// CAS
 	casContent := fmt.Sprintf(
 		"%s %s\n%s %s → %s %s",
 		SummaryLabelStyle.Render("Bracket:"),
@@ -88,7 +81,6 @@ func (m Model) renderTaxes() string {
 	b.WriteString(CompactBoxStyle.Render(casContent))
 	b.WriteString("\n")
 
-	// CASS
 	cassContent := fmt.Sprintf(
 		"%s %s\n%s %s → %s %s",
 		SummaryLabelStyle.Render("Bracket:"),
@@ -104,7 +96,6 @@ func (m Model) renderTaxes() string {
 	b.WriteString(CompactBoxStyle.Render(cassContent))
 	b.WriteString("\n")
 
-	// Income Tax
 	taxableIncome := t.NetIncome - t.CAS.Amount - t.CASS.Amount
 	if taxableIncome < 0 {
 		taxableIncome = 0
@@ -121,7 +112,6 @@ func (m Model) renderTaxes() string {
 	b.WriteString(CompactBoxStyle.Render(itContent))
 	b.WriteString("\n")
 
-	// Totals
 	totalsContent := fmt.Sprintf(
 		"%s %s\n%s %s\n%s %.1f%%",
 		SummaryLabelStyle.Render("Total Taxes:"),
@@ -141,13 +131,8 @@ func (m Model) renderTaxes() string {
 	return b.String()
 }
 
-// estimateTolerance ignores rounding noise when comparing SOLO's estimate
-// with the local calculator, like the taxes command
 const estimateTolerance = 1.0
 
-// renderSOLOEstimate shows SOLO's own CAS, CASS and income tax estimate for
-// the displayed year, marking lines that differ from the local breakdown.
-// "" while it is missing or belongs to another year
 func (m Model) renderSOLOEstimate() string {
 	est, t := m.taxEstimate, m.taxBreakdown
 	if est == nil || t == nil || m.summary == nil || m.estimateYear != m.summary.Year {
@@ -183,15 +168,22 @@ func (m Model) renderSOLOEstimate() string {
 		} else {
 			rows = append(rows, secondaryStyle.Render("Matches the local breakdown"))
 		}
+		if a := est.NetProfitAllowance; a != nil && a.Allowance > 0 {
+			rows = append(rows, SummaryLabelStyle.Render(fmt.Sprintf("Protocol limit (%s%%):", strconv.FormatFloat(a.Percentage, 'f', -1, 64)))+" "+
+				SummaryValueStyle.Render(taxes.FormatRON(a.Allowance))+
+				SummaryLabelStyle.Render(fmt.Sprintf(", used %s, left %s", taxes.FormatRON(a.Used), taxes.FormatRON(a.Remaining))))
+		}
+		if ts := est.TaxSaving; ts != nil && (ts.Total != 0 || ts.MarginalPerThousand != 0) {
+			rows = append(rows,
+				SummaryLabelStyle.Render("Saved by expenses:")+" "+SummaryValueStyle.Render(taxes.FormatRON(ts.Total)),
+				SummaryLabelStyle.Render("Per extra 1000 RON:")+" "+SummaryValueStyle.Render(taxes.FormatRON(ts.MarginalPerThousand)))
+		}
 		content = strings.Join(rows, "\n")
 	}
 
 	return SummaryLabelStyle.Render(fmt.Sprintf("SOLO estimate (%d)", m.summary.Year)) + "\n" + CompactBoxStyle.Render(content)
 }
 
-// renderThresholdHint shows a "buffer to next" line if still in the lowest
-// bracket, or an actionable "add expenses to drop a bracket" line once a
-// threshold has been crossed. Returns "" if no hint applies.
 func renderThresholdHint(t taxes.ThresholdResult) string {
 	if t.PrevLabel != "" {
 		hintStyle := dangerStyle

@@ -5,7 +5,6 @@ import (
 	"time"
 )
 
-// GetDemoSummary returns mock summary data for demo mode
 func GetDemoSummary() *Summary {
 	return &Summary{
 		Year:                    time.Now().Year(),
@@ -19,7 +18,6 @@ func GetDemoSummary() *Summary {
 	}
 }
 
-// GetDemoCompany returns mock company data for demo mode
 func GetDemoCompany() *CompanyInfo {
 	return &CompanyInfo{
 		Name:            "Demo PFA",
@@ -30,7 +28,6 @@ func GetDemoCompany() *CompanyInfo {
 	}
 }
 
-// GetDemoCAENCodes returns mock CAEN codes for demo mode
 func GetDemoCAENCodes() []CAENCode {
 	return []CAENCode{
 		{Id: 1, IsPrimary: true, Code: "6201", Name: "Activități de realizare a soft-ului la comandă", Display: "CAEN: 6201"},
@@ -39,7 +36,6 @@ func GetDemoCAENCodes() []CAENCode {
 	}
 }
 
-// GetDemoRevenues returns mock revenue data for demo mode
 func GetDemoRevenues() *RevenueListResponse {
 	ronCurrency := Currency{Id: 1, Code: "RON", Name: "Romanian Leu", ShortName: "RON", IsDefault: true}
 	eurCurrency := Currency{Id: 2, Code: "EUR", Name: "Euro", ShortName: "EUR", IsDefault: false}
@@ -63,63 +59,79 @@ func GetDemoRevenues() *RevenueListResponse {
 	}
 }
 
-// GetDemoExpenses returns mock expense data for demo mode
-func GetDemoExpenses() *ExpenseListResponse {
-	ronCurrency := Currency{Id: 1, Code: "RON", Name: "Romanian Leu", ShortName: "RON", IsDefault: true}
-	eurCurrency := Currency{Id: 2, Code: "EUR", Name: "Euro", ShortName: "EUR", IsDefault: false}
-
-	items := []Expense{
-		{UniqueCode: "exp-001", SupplierName: "Adobe Systems", PurchaseDate: "2025-01-03", Category: "Software & Subscriptions", PrimaryCategory: "Operating", Total: 450.00, Currency: eurCurrency, Deductibility: "100%"},
-		{UniqueCode: "exp-002", SupplierName: "DigitalOcean", PurchaseDate: "2025-01-05", Category: "Cloud Hosting", PrimaryCategory: "Operating", Total: 1250.00, Currency: ronCurrency, Deductibility: "100%"},
-		{UniqueCode: "exp-003", SupplierName: "Petrom", PurchaseDate: "2025-01-08", Category: "Cheltuieli auto - Nedeductibilă", PrimaryCategory: "Transport", Total: 380.50, Currency: ronCurrency, Deductibility: "0%"},
-		{UniqueCode: "exp-004", SupplierName: "eMAG", PurchaseDate: "2025-01-10", Category: "Office Equipment", PrimaryCategory: "Equipment", Total: 2890.00, Currency: ronCurrency, Deductibility: "100%"},
-		{UniqueCode: "exp-005", SupplierName: "GitHub Enterprise", PurchaseDate: "2025-01-12", Category: "Software & Subscriptions", PrimaryCategory: "Operating", Total: 210.00, Currency: usdCurrency()},
-		{UniqueCode: "exp-006", SupplierName: "Restaurant La Mama", PurchaseDate: "2025-01-15", Category: "Cheltuieli protocol - Nedeductibilă", PrimaryCategory: "Entertainment", Total: 520.00, Currency: ronCurrency, Deductibility: "0%"},
-		{UniqueCode: "exp-007", SupplierName: "Telekom Romania", PurchaseDate: "2025-01-18", Category: "Telecommunications", PrimaryCategory: "Operating", Total: 189.00, Currency: ronCurrency, Deductibility: "100%"},
-		{UniqueCode: "exp-008", SupplierName: "JetBrains", PurchaseDate: "2025-01-20", Category: "Software & Subscriptions", PrimaryCategory: "Operating", Total: 649.00, Currency: eurCurrency, Deductibility: "100%"},
+func demoExpense(code, supplier, date, category, group, source string, total float64, cur Currency, kind string, pct float64, deductible float64) Expense {
+	sourceName := map[string]string{"rawdoc": "Document încărcat de client", "spvdoc": "e-Factura", "subscription": "Factură abonament SOLO"}[source]
+	label := fmt.Sprintf("Deductibilă %s%%", trimFloat(pct))
+	e := Expense{
+		UniqueCode: "exp_" + code, FindocsDocumentCode: "findoc_" + code, SupplierName: supplier, PurchaseDate: date + "T00:00:00+02:00",
+		Category: category, PrimaryCategory: category, CategoryCount: 1, PrimaryCategoryGroupName: group,
+		TransactionSourceCode: source, TransactionSourceName: sourceName, Total: total, Currency: cur,
+		Deductibility: label, DeductibilityKind: kind, DeductiblePercentage: &pct, DeductibleLocalTotal: deductible,
 	}
-
-	total := len(items)
-	return &ExpenseListResponse{
-		Items:        items,
-		TotalResults: &total,
+	if !cur.IsDefault {
+		e.ExpenseLocalAmount = &ExpenseLocalAmount{Total: deductible / max(pct, 1) * 100, Currency: ronCurrency()}
 	}
+	return e
 }
 
-// helper for USD currency
+func ronCurrency() Currency {
+	return Currency{Id: 1, Code: "RON", Name: "Romanian Leu", ShortName: "RON", IsDefault: true}
+}
+
+func GetDemoExpenses() *ExpenseListResponse {
+	ron := ronCurrency()
+	eur := Currency{Id: 2, Code: "EUR", Name: "Euro", ShortName: "EUR", IsDefault: false}
+
+	items := []Expense{
+		demoExpense("001", "Adobe Systems", "2025-01-03", "Software & Subscriptions", "Servicii", "rawdoc", 450.00, eur, "Full", 100, 2238.75),
+		demoExpense("002", "DigitalOcean", "2025-01-05", "Cloud Hosting", "Servicii", "spvdoc", 1250.00, ron, "Full", 100, 1250.00),
+		demoExpense("003", "Petrom", "2025-01-08", "Combustibil", "Auto", "spvdoc", 380.50, ron, "Partial", 50, 190.25),
+		demoExpense("004", "eMAG", "2025-01-10", "Laptop", "Mijloace fixe", "spvdoc", 3600.00, ron, "Amortization", 0, 0),
+		demoExpense("005", "GitHub Enterprise", "2025-01-12", "Software & Subscriptions", "Servicii", "rawdoc", 210.00, usdCurrency(), "Full", 100, 966.00),
+		demoExpense("006", "Restaurant La Mama", "2025-01-15", "Protocol", "Protocol", "rawdoc", 520.00, ron, "Full", 100, 520.00),
+		demoExpense("007", "Telekom Romania", "2025-01-18", "Telecommunications", "Utilități", "spvdoc", 189.00, ron, "Full", 100, 189.00),
+		demoExpense("008", "SOLO", "2025-01-20", "Abonament SOLO", "Servicii", "subscription", 99.00, ron, "Full", 100, 99.00),
+	}
+	items[3].DeductiblePercentage = nil
+	items[3].Deductibility = "Amortizare"
+	items[3].Amortization = &ExpenseAmortization{Months: 36, MonthlyTotal: 100.00, FirstDeductionOn: "2025-02-28T00:00:00+02:00", LastDeductionOn: "2028-01-31T00:00:00+02:00"}
+	items[5].IsLimited = true
+	items[5].Deductibility = "Limitată la 2% din profitul contabil"
+	reason := "Combustibilul pentru un autoturism folosit și personal este deductibil 50%"
+	items[2].DeductionReason = &reason
+
+	return &ExpenseListResponse{Items: items}
+}
+
 func usdCurrency() Currency {
 	return Currency{Id: 3, Code: "USD", Name: "US Dollar", ShortName: "USD", IsDefault: false}
 }
 
-// GetDemoQueue returns mock queue data for demo mode
-func GetDemoQueue() *QueuedExpenseResponse {
-	items := []QueuedExpense{
-		{Id: 1, DocumentCode: "doc-001", DocumentName: "factura_orange_ian2025.pdf", DocumentMimeType: "application/pdf", CreatedOn: "2025-01-20", DaysPassed: 5, ProcessingDeadline: "2025-02-04", IsOverdue: false},
-		{Id: 2, DocumentCode: "doc-002", DocumentName: "bon_fiscal_carburant.jpg", DocumentMimeType: "image/jpeg", CreatedOn: "2025-01-18", DaysPassed: 7, ProcessingDeadline: "2025-02-02", IsOverdue: false},
-		{Id: 3, DocumentCode: "doc-003", DocumentName: "chitanta_curier_dec2024.pdf", DocumentMimeType: "application/pdf", CreatedOn: "2024-12-28", DaysPassed: 28, ProcessingDeadline: "2025-01-12", IsOverdue: true},
+func GetDemoQueue() *ProcessingDocumentResponse {
+	s := func(v string) *string { return &v }
+	f := func(v float64) *float64 { return &v }
+	items := []ProcessingDocument{
+		{DocumentUniqueCode: "findoc_q001", OriginalFileName: "factura_orange_ian2025.pdf", DocumentSourceCode: ProcessingSourceUpload, EnteredOn: "2025-01-20T09:00:00+02:00", DaysWaiting: 5, EstimatedReadyOn: "2025-02-03T00:00:00+02:00", Tier: "Ok", HasPreview: true},
+		{DocumentUniqueCode: "findoc_q002", OriginalFileName: "bon_fiscal_carburant.jpg", DocumentSourceCode: ProcessingSourceUpload, EnteredOn: "2025-01-18T09:00:00+02:00", DaysWaiting: 7, EstimatedReadyOn: "2025-02-01T00:00:00+02:00", Tier: "Ok", HasPreview: true},
+		{DocumentUniqueCode: "findoc_q003", OriginalFileName: "efactura_4471.xml", DocumentSourceCode: ProcessingSourceEFactura, EnteredOn: "2025-01-22T09:00:00+02:00", DaysWaiting: 3, EstimatedReadyOn: "2025-02-05T00:00:00+02:00", Tier: "Ok", PartyName: s("Energie Furnizor SA"), Total: f(342.18), CurrencyCode: s("RON")},
+		{DocumentUniqueCode: "findoc_q004", OriginalFileName: "chitanta_curier_dec2024.pdf", DocumentSourceCode: ProcessingSourceUpload, EnteredOn: "2024-12-28T09:00:00+02:00", DaysWaiting: 28, EstimatedReadyOn: "2025-01-11T00:00:00+02:00", Tier: "Late", HasPreview: true},
 	}
 
 	total := len(items)
-	return &QueuedExpenseResponse{
-		Items:        items,
-		TotalResults: &total,
-	}
+	return &ProcessingDocumentResponse{Items: items, TotalResults: &total}
 }
 
-// GetDemoRejectedExpenses returns mock rejected expense data for demo mode
-func GetDemoRejectedExpenses() *RejectedExpenseResponse {
-	items := []RejectedExpense{
-		{Id: 101, DocumentCode: "doc_abc123", DocumentName: "factura_duplicat.pdf", DocumentMimeType: "application/pdf", Reason: "Vom procesa în curând echivalentul din e-Factura", AllowResubmit: false, CreatedOn: "2025-01-15T10:30:00+02:00", RejectedOn: "2025-01-17T14:00:00+02:00", DaysPassed: 2},
+func GetDemoRejectedDocuments() *RejectedDocumentResponse {
+	s := func(v string) *string { return &v }
+	items := []RejectedDocument{
+		{DocumentUniqueCode: "findoc_r101", OriginalFileName: "factura_duplicat.pdf", DocumentSourceCode: ProcessingSourceUpload, UploadedOn: "2025-01-15T10:30:00+02:00", AllowResubmit: false,
+			ReasonCode: s("duplicate"), ReasonName: s("Duplicat"), ReasonExplanation: s("Vom procesa în curând echivalentul din e-Factura")},
 	}
 
 	total := len(items)
-	return &RejectedExpenseResponse{
-		Items:        items,
-		TotalResults: &total,
-	}
+	return &RejectedDocumentResponse{Items: items, TotalResults: &total}
 }
 
-// GetDemoRejectedRevenues returns mock rejected revenue documents for demo mode
 func GetDemoRejectedRevenues() *RejectedRevenueResponse {
 	items := []RejectedRevenue{
 		{Id: 201, DocumentCode: "doc_rev456", DocumentName: "factura_client_scan.jpg", DocumentMimeType: "image/jpeg", Reason: "Documentul nu este lizibil, încarcă o copie clară", AllowResubmit: true, CreatedOn: "2025-01-20T09:00:00+02:00", RejectedOn: "2025-01-21T11:00:00+02:00", DaysPassed: 1},
@@ -132,7 +144,6 @@ func GetDemoRejectedRevenues() *RejectedRevenueResponse {
 	}
 }
 
-// GetDemoAlerts returns mock dashboard alerts for demo mode
 func GetDemoAlerts() *Alerts {
 	return &Alerts{
 		VAT:             &VATAlertStatus{Status: "DangerPending", CriticalThresholdValue: 395000},
@@ -141,8 +152,6 @@ func GetDemoAlerts() *Alerts {
 	}
 }
 
-// GetDemoTaxDeclaration returns a mock Declaratia Unica status for the last
-// fiscal year in demo mode
 func GetDemoTaxDeclaration() *TaxDeclarationDashboard {
 	year := time.Now().Year() - 1
 	return &TaxDeclarationDashboard{
@@ -153,8 +162,6 @@ func GetDemoTaxDeclaration() *TaxDeclarationDashboard {
 	}
 }
 
-// GetDemoTaxEstimate returns a mock SOLO tax estimate for demo mode, in
-// line with the local breakdown of the demo summary
 func GetDemoTaxEstimate(year int) *TaxEstimate {
 	f := func(v float64) *float64 { return &v }
 	return &TaxEstimate{
@@ -168,10 +175,14 @@ func GetDemoTaxEstimate(year int) *TaxEstimate {
 		HealthTax:               f(8348.98),
 		IncomeTax:               f(6299.08),
 		TotalTaxes:              f(26798.06),
+		TotalExpenses:           f(42350.75),
+		NetProfit:               f(83489.75),
+		IsTaxationReal:          true,
+		NetProfitAllowance:      &NetProfitAllowance{Percentage: 2, Allowance: 1669.80, Used: 520.00, Remaining: 1149.80},
+		TaxSaving:               &TaxSaving{HealthTax: 4235.08, IncomeTax: 3811.57, Total: 8046.65, MarginalPerThousand: 190},
 	}
 }
 
-// GetDemoEFactura returns mock e-factura data for demo mode
 func GetDemoEFactura() *EFacturaListResponse {
 	items := []EFactura{
 		{SerialCode: "EF-2025-00142", TotalAmount: 1890.50, CurrencyCode: "RON", InvoiceDate: "2025-01-22", PartyCode1: "RO9876543", PartyName: "Supplier Alpha SRL"},

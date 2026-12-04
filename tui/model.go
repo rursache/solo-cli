@@ -11,7 +11,6 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
-// Tab represents a navigation tab
 type Tab int
 
 const (
@@ -47,61 +46,56 @@ func (t Tab) String() string {
 	}
 }
 
-// Model is the main TUI model
 type Model struct {
 	client    *client.Client
 	activeTab Tab
 	width     int
 	height    int
-	year      int // Displayed year (0 = current, set from the first summary)
-	maxYear   int // Current fiscal year, the upper bound for year switching
+	year      int
+	maxYear   int
 
-	// Data
 	summary          *client.Summary
 	company          *client.CompanyInfo
 	caenCodes        []client.CAENCode
-	alerts           []client.Alert                  // Active dashboard alerts, best effort
-	declaration      *client.TaxDeclarationDashboard // Last fiscal year, nil hides it
+	alerts           []client.Alert
+	declaration      *client.TaxDeclarationDashboard
 	revenues         *client.RevenueListResponse
 	expenses         *client.ExpenseListResponse
-	rejected         *client.RejectedExpenseResponse
+	rejected         *client.RejectedDocumentResponse
 	rejectedRevenues *client.RejectedRevenueResponse
-	queue            *client.QueuedExpenseResponse
+	queue            *client.ProcessingDocumentResponse
 	efactura         *client.EFacturaListResponse
 	taxBreakdown     *taxes.TaxBreakdown
 	taxConfig        *config.TaxConfig
-	taxEstimate      *client.TaxEstimate // SOLO's estimate for estimateYear, nil hides it
-	estimateYear     int                 // Year the estimate was last requested for
+	taxEstimate      *client.TaxEstimate
+	estimateYear     int
 
-	// UI state
 	loading        bool
 	err            error
 	spinner        spinner.Model
 	cursor         int
-	detailOpen     bool   // Detail modal for the selected row
-	searching      bool   // Typing in the search input
-	searchInput    string // Text being typed
-	searchQuery    string // Applied server-side filter for the active list tab
-	searchSeq      int    // Debounce sequence, only the latest tick applies
-	marqueeOffset  int    // Scroll position of the focused row's marquee
-	viewportOffset int    // First visible item index
-	viewportSize   int    // Number of visible items
-	taxesScroll    int    // Scroll offset for taxes tab
-	taxesLines     int    // Total line count of taxes content
-	fetchingMore   bool   // A next-page fetch is in flight
-	listGen        int    // List generation, stale page fetches are dropped
-	// listMore is set per list tab when its last page came back full, the
-	// paging signal for lists whose TotalResults is null or unreliable
-	listMore      [tabCount]bool
-	demoMode      bool
-	confirmDelete *client.QueuedExpense // Queue document awaiting y/n
-	debugMouse    bool                  // SOLO_MOUSE_DEBUG=1, show raw mouse events
-	lastMouse     string                // Last mouse event, for the debug overlay
+	detailOpen     bool
+	searching      bool
+	searchInput    string
+	searchQuery    string
+	searchSeq      int
+	marqueeOffset  int
+	viewportOffset int
+	viewportSize   int
+	taxesScroll    int
+	taxesLines     int
+	fetchingMore   bool
+	listGen        int
+	listMore       [tabCount]bool
+	demoMode       bool
+	confirmDelete  *client.ProcessingDocument
+	notice         string
+	debugMouse     bool
+	lastMouse      string
 
 	pageSize int
 }
 
-// Messages
 type summaryMsg *client.Summary
 type companyMsg *client.CompanyInfo
 type caenMsg []client.CAENCode
@@ -109,24 +103,18 @@ type alertsMsg []client.Alert
 type declarationMsg *client.TaxDeclarationDashboard
 type revenuesMsg *client.RevenueListResponse
 type expensesMsg *client.ExpenseListResponse
-type rejectedMsg *client.RejectedExpenseResponse
+type rejectedMsg *client.RejectedDocumentResponse
 type rejectedRevenuesMsg *client.RejectedRevenueResponse
-type queueMsg *client.QueuedExpenseResponse
+type queueMsg *client.ProcessingDocumentResponse
 type efacturaMsg *client.EFacturaListResponse
 type errMsg error
 
-// taxEstimateMsg carries the year it was fetched for so a slow response
-// for a year no longer displayed is dropped. est is nil on failure
 type taxEstimateMsg struct {
 	year int
 	est  *client.TaxEstimate
 }
-type deleteSuccessMsg struct{ id int }
+type deleteSuccessMsg struct{ code string }
 
-// Page messages append to the already loaded list instead of replacing it.
-// gen ties the page to the list generation it was fetched for, so a slow
-// page landing after a refresh or search change is dropped instead of
-// appending mismatched data
 type revenuesPageMsg struct {
 	resp *client.RevenueListResponse
 	gen  int
@@ -136,7 +124,7 @@ type expensesPageMsg struct {
 	gen  int
 }
 type queuePageMsg struct {
-	resp *client.QueuedExpenseResponse
+	resp *client.ProcessingDocumentResponse
 	gen  int
 }
 type efacturaPageMsg struct {
@@ -151,13 +139,11 @@ func newSpinner() spinner.Model {
 	return s
 }
 
-// NewModel creates a new TUI model
 func NewModel(c *client.Client, pageSize int) Model {
 	if pageSize <= 0 {
-		pageSize = 100 // Default
+		pageSize = 100
 	}
 
-	// Load tax config (non-fatal if it fails)
 	taxCfg, _ := config.LoadTaxes()
 
 	return Model{
@@ -166,33 +152,31 @@ func NewModel(c *client.Client, pageSize int) Model {
 		spinner:      newSpinner(),
 		loading:      true,
 		pageSize:     pageSize,
-		viewportSize: 10, // Fallback until the first WindowSizeMsg arrives
+		viewportSize: 10,
 		taxConfig:    taxCfg,
 		debugMouse:   os.Getenv("SOLO_MOUSE_DEBUG") != "",
 	}
 }
 
-// NewDemoModel creates a TUI model with demo data for screenshots
 func NewDemoModel() Model {
 	demoSummary := client.GetDemoSummary()
 	taxCfg := config.DefaultTaxConfig()
 	taxBreakdown := taxes.Calculate(demoSummary.TotalRevenues, demoSummary.TotalDeductibleExpenses, taxCfg)
 
 	return Model{
-		activeTab:    TabDashboard,
-		spinner:      newSpinner(),
-		loading:      false, // Data already loaded
-		pageSize:     100,
-		viewportSize: 10,
-		demoMode:     true,
-		year:         demoSummary.Year,
-		maxYear:      demoSummary.Year,
-		debugMouse:   os.Getenv("SOLO_MOUSE_DEBUG") != "",
-		taxConfig:    taxCfg,
-		taxBreakdown: taxBreakdown,
-		taxEstimate:  client.GetDemoTaxEstimate(demoSummary.Year),
-		estimateYear: demoSummary.Year,
-		// Pre-populate with demo data
+		activeTab:        TabDashboard,
+		spinner:          newSpinner(),
+		loading:          false,
+		pageSize:         100,
+		viewportSize:     10,
+		demoMode:         true,
+		year:             demoSummary.Year,
+		maxYear:          demoSummary.Year,
+		debugMouse:       os.Getenv("SOLO_MOUSE_DEBUG") != "",
+		taxConfig:        taxCfg,
+		taxBreakdown:     taxBreakdown,
+		taxEstimate:      client.GetDemoTaxEstimate(demoSummary.Year),
+		estimateYear:     demoSummary.Year,
 		summary:          demoSummary,
 		company:          client.GetDemoCompany(),
 		caenCodes:        client.GetDemoCAENCodes(),
@@ -200,7 +184,7 @@ func NewDemoModel() Model {
 		declaration:      client.GetDemoTaxDeclaration(),
 		revenues:         client.GetDemoRevenues(),
 		expenses:         client.GetDemoExpenses(),
-		rejected:         client.GetDemoRejectedExpenses(),
+		rejected:         client.GetDemoRejectedDocuments(),
 		rejectedRevenues: client.GetDemoRejectedRevenues(),
 		queue:            client.GetDemoQueue(),
 		efactura:         client.GetDemoEFactura(),

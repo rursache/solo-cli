@@ -67,3 +67,30 @@ func TestWriteSOLOEstimateEmpty(t *testing.T) {
 		t.Errorf("empty estimate:\n%s", out.String())
 	}
 }
+
+func TestWriteSOLOEstimateExtras(t *testing.T) {
+	local := taxes.Calculate(100000, 20000, config.DefaultTaxConfig())
+	est := &client.TaxEstimate{
+		HealthTax:          ptr(local.CASS.Amount),
+		NetProfitAllowance: &client.NetProfitAllowance{Percentage: 2, Allowance: 1600, Used: 520.5, Remaining: 1079.5},
+		TaxSaving:          &client.TaxSaving{HealthTax: 2000, IncomeTax: 1800, Total: 3800, MarginalPerThousand: 190},
+	}
+	var out strings.Builder
+	writeSOLOEstimate(&out, 2026, est, local)
+	got := out.String()
+	for _, want := range []string{
+		"Protocol limit (2% of profit): 1600.00 RON, used 520.50 RON, left 1079.50 RON\n",
+		"Saved by expenses:    3800.00 RON (CASS 2000.00 RON, income tax 1800.00 RON)\n",
+		"Each extra 1000 RON of deductible expenses saves 190.00 RON\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in:\n%s", want, got)
+		}
+	}
+
+	out.Reset()
+	writeSOLOEstimate(&out, 2026, &client.TaxEstimate{HealthTax: ptr(1), NetProfitAllowance: &client.NetProfitAllowance{Percentage: 2}, TaxSaving: &client.TaxSaving{}}, local)
+	if strings.Contains(out.String(), "Protocol limit") || strings.Contains(out.String(), "Saved by expenses") {
+		t.Errorf("empty allowance and saving must stay hidden:\n%s", out.String())
+	}
+}

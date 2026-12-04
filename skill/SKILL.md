@@ -34,7 +34,7 @@ These change data on SOLO.ro or at ANAF: `queue delete`, `revenues delete`, `inv
 - Data is written to **stdout** in tab-separated format -- safe to pipe to `grep`, `awk`, `cut`, etc
 - Status, progress, and error messages are written to **stderr**
 - The `expenses` and `revenues` commands print a stderr warning listing any rejected documents before the main data
-- New columns are always appended last (invoice code on `revenues`, document code on `expenses` and the queue lists), so existing column positions do not change
+- New columns are always appended last (invoice code on `revenues`, document code on the revenue document lists), so existing column positions do not change. The expense lists (`expenses`, `queue`, `expenses rejected`) were reshaped in December 2026 when SOLO.ro moved them to new endpoints, read their sections below
 - Downloads (`invoice download`, `expenses download`, `documents download`, `report`) write a file, print its path on stdout, take `-o <path or dir>` and refuse to overwrite without `-f`
 
 ## Quick start
@@ -42,7 +42,8 @@ These change data on SOLO.ro or at ANAF: `queue delete`, `revenues delete`, `inv
 - Summary: `solo-cli summary`
 - Summary for year: `solo-cli summary 2025`
 - Revenues: `solo-cli revenues`
-- Expenses: `solo-cli expenses`
+- Expenses: `solo-cli expenses` (filter with `--year 2026`, `--deductibility partial`, `--category protocol`, `--source efactura`)
+- Expense details: `solo-cli expenses show <exp_code>` (code = last column of `expenses`)
 - Queue: `solo-cli queue`
 - E-Factura: `solo-cli efactura`
 - Company: `solo-cli company`
@@ -58,7 +59,7 @@ These change data on SOLO.ro or at ANAF: `queue delete`, `revenues delete`, `inv
 - Clients: `solo-cli clients`
 - Exchange rates: `solo-cli rates`
 - Upload: `solo-cli upload file.pdf` (revenue document: `solo-cli upload -r file.pdf`)
-- Delete: `solo-cli queue delete <ID> -y`
+- Delete: `solo-cli queue delete <findoc_code> -y`
 - TUI: `solo-cli` (no command)
 - Demo: `solo-cli demo`
 - Install AI skills: `solo-cli setup-skills`
@@ -90,7 +91,7 @@ Show account summary for a year.
 solo-cli summary          # Current year
 solo-cli summary 2025     # Specific year
 ```
-Output: Year, Revenues, Expenses, Taxes (Taxes line only shown when available). Active account alerts follow on stderr as `Alert: <title>` blocks, stdout is unchanged
+Output: Year, Revenues, Expenses, Taxes (Taxes line only shown when available), then `Expense documents processing: N (U uploaded, E e-Factura)` and `Rejected expense documents: R to resolve, I informational` (each left out if SOLO.ro does not answer). Active account alerts follow on stderr as `Alert: <title>` blocks
 
 ### declaration [year]
 Declaratia Unica (D212) status for a fiscal year, last year by default
@@ -139,34 +140,45 @@ solo-cli invoice delete <code> -y              # Delete the newest invoice (muta
 Output of `invoice <code>`: `Key: value` header lines (Invoice, Code, Client, Issued, Due, Status, Payment, e-Factura, Amount, VAT, Total, Local total), a blank line, then tab-separated items: name, quantity and unit, unit price, VAT %, total
 
 ### expenses
-List expenses. Prints a stderr warning if there are any rejected expenses.
+List expenses with their deductibility. Prints a stderr warning if there are any rejected expense documents.
 ```bash
 solo-cli expenses
-solo-cli expense          # Alias
-solo-cli exp              # Alias
+solo-cli exp                                   # Alias (also: expense)
+solo-cli expenses --year 2026                  # Fiscal year
+solo-cli expenses --deductibility partial,none # full, partial, none, amortization
+solo-cli expenses --category protocol          # Category group code, id or name
+solo-cli expenses --source efactura            # upload, efactura, subscription
+solo-cli expenses --search emag                # SOLO.ro text search
+solo-cli expenses filters                      # Values the filters accept: kind, id, code, name
 ```
-Output (tab-separated): amount and currency, category, supplier name, document code (only when SOLO.ro has one)
+Filters repeat or take comma separated values, values of one filter match any, different filters all apply
 
-Rejected expense documents with the id `queue delete` takes:
+Output (tab-separated): amount and currency, category, supplier, document code (`findoc_...`, empty when none), purchase date, deductibility (`Full 100%`, `Partial 50%`, `None 0%`, `Mixed`, `Amortization 36 months`), deductible RON amount (0.00 for amortized expenses, they are deducted monthly), expense code (`exp_...`)
+
+Details of one expense, including why it is limited or not deductible, the amortization schedule and the per rate breakdown:
 ```bash
-solo-cli expenses rejected   # name, reason, (ID: n), document code
+solo-cli expenses show <exp_code>   # Key: value lines (alias: info)
 ```
 
-Download the original document by its code (also works for queue and rejected document codes):
+Rejected expense documents:
 ```bash
-solo-cli expenses download <code> [-o path] [-f]
+solo-cli expenses rejected   # name, reason: explanation, findoc code, "upload again" or "not counted for taxes", supplier, total, upload date
+```
+`upload again` means the document needs a fixed upload (a new upload, not linked to the rejected one), `not counted for taxes` is informational
+
+Download a document by expense code, document code (from `expenses`, `queue`, `expenses rejected`) or an older `doc_` code:
+```bash
+solo-cli expenses download <code> [--original] [-o path] [-f]   # --original: e-Factura XML when the document came from e-Factura
 ```
 
 ### queue
-List pending documents in expense queue or delete them.
+List expense documents still being processed (uploads and e-Factura) or delete one.
 ```bash
-solo-cli queue            # List queue
-solo-cli q                # Alias
-solo-cli queue delete <id> -y  # Delete a queued or rejected expense document (mutating)
-solo-cli queue del <id> -y     # Alias
-solo-cli queue rm <id> -y      # Alias
+solo-cli queue                        # List queue
+solo-cli q                            # Alias
+solo-cli queue delete <findoc> -y     # Delete a queued or rejected uploaded document (mutating, aliases: del, rm)
 ```
-Output (tab-separated): document name, days pending, overdue status (OVERDUE or blank), ID, document code when set
+Output (tab-separated): document name, days waiting, OVERDUE or blank, document code (`findoc_...`, what `queue delete` takes), source (`upload` or `e-Factura`), supplier, total, estimated ready date. e-Factura documents cannot be deleted, the command refuses them before asking. Numeric ids from older versions are refused
 
 ### efactura
 List received e-Factura documents and follow the e-Factura of issued invoices
@@ -245,7 +257,7 @@ solo-cli taxes            # Current year
 solo-cli taxes 2025       # Specific year
 solo-cli tax              # Alias
 ```
-Output includes: net income (in RON and as multiples of salariu minim brut), CAS amount and bracket, CASS amount and bracket, income tax, total taxes, net after tax, effective rate. A `SOLO Estimate` section follows with SOLO.ro's own figures for the same year and marks any line that differs from the local calculator
+Output includes: net income (in RON and as multiples of salariu minim brut), CAS amount and bracket, CASS amount and bracket, income tax, total taxes, net after tax, effective rate. A `SOLO Estimate` section follows with SOLO.ro's own figures for the same year and marks any line that differs from the local calculator. It ends with the 2% of profit protocol limit (allowed, used, left), the tax deductible expenses already saved and the saving per extra 1000 RON of expenses, as computed by SOLO.ro
 
 Each CAS/CASS line shows either:
 - **Buffer**: how much additional net income before crossing into the next (more expensive) bracket
@@ -293,7 +305,7 @@ solo-cli -v
 
 ## Command flags
 
-These go after the subcommand, for example `solo-cli queue delete 42 -y`. Before the command (`solo-cli -y queue delete 42`) they fail with "Unknown command"
+These go after the subcommand, for example `solo-cli queue delete findoc_x -y`. Before the command (`solo-cli -y queue delete findoc_x`) they fail with "Unknown command"
 
 | Flag | Short | Description |
 |------|-------|-------------|

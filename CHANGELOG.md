@@ -1,3 +1,20 @@
+## [Unreleased]
+
+SOLO.ro redesigned the Cheltuieli tab on 4 December 2026 and moved expenses, the processing queue and rejected documents to new endpoints. solo-cli now follows them
+
+### Added
+- **Expense filters**: `solo-cli expenses` takes `--year`, `--deductibility full|partial|none|amortization`, `--category <code|id|name>`, `--source upload|efactura|subscription` and `--search <text>`, each repeatable or comma separated. `expenses filters` lists the category groups and sources SOLO.ro offers
+- **Expense details**: `expenses show <code>` prints the source, category group, deductibility with SOLO.ro's explanation, the deductible RON amount, the amortization schedule and the per rate breakdown
+- **Protocol limit and tax saving**: the SOLO estimate in `solo-cli taxes` and the TUI Taxes tab now shows the 2% of profit protocol allowance (allowed, used, left), the tax your deductible expenses saved and how much each extra 1000 RON of expenses would save
+- **Expense document counts**: `summary` ends with the documents still processing (uploaded and e-Factura) and the rejected ones to resolve or kept for information
+- **e-Factura XML of an expense**: `expenses download <code> --original` saves the e-Factura XML, `<code>` can now be the expense code (`exp_...`) or a document code (`findoc_...`)
+
+### Changed
+- **Expenses list**: `expenses` now prints eight columns: amount, category, supplier, document code (`findoc_...`, empty when there is none), purchase date, deductibility (for example `Full 100%`, `Partial 50%`, `Amortization 36 months`), deductible RON amount and the expense code. **Scripts** reading the old optional fourth column get the `findoc_` document code there
+- **Queue**: `queue` lists e-Factura documents too and prints name, days waiting, `OVERDUE`, document code, source, supplier, total and the estimated ready date. The ids are now `findoc_...` codes, `queue delete <code>` takes them and refuses e-Factura documents, which SOLO.ro does not let you delete. **Scripts** passing numeric ids to `queue delete` must switch to the codes shown by `queue` and `expenses rejected`
+- **Rejected expense documents**: `expenses rejected` and the warning above `expenses` show SOLO.ro's reason and explanation and whether the document needs a new upload or is only kept for information
+- **TUI Expenses and Queue**: the Expenses tab gained a deductibility column and its detail shows the source, deductible amount, reason and amortization. The Queue tab shows the estimated ready date, the source and the total, and `d` on an e-Factura document explains that it cannot be deleted
+
 ## [1.8.0]
 
 ### Added

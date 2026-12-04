@@ -9,7 +9,6 @@ import (
 	"testing"
 )
 
-// pager serves ids 0..n-1, capping pages at limit when limit > 0
 func pager(n, limit int, withTotal bool, starts *[]int) func(start, max int) ([]int, *int, error) {
 	return func(start, max int) ([]int, *int, error) {
 		*starts = append(*starts, start)
@@ -109,25 +108,46 @@ func TestFetchAllError(t *testing.T) {
 	}
 }
 
-func TestListAllExpensesPagesWithPageSize(t *testing.T) {
+func TestListAllExpensesPagesUntilShortPage(t *testing.T) {
 	var reqs []string
 	c := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var req listRequest
+		var req expenseListRequest
 		json.NewDecoder(r.Body).Decode(&req)
-		reqs = append(reqs, fmt.Sprintf("%s@%d/%d", r.URL.Path, req.StartIndex, req.MaxResults))
+		reqs = append(reqs, fmt.Sprintf("%s@%d/%d%v", r.URL.Path, req.StartIndex, req.MaxResults, req.FiscalYears))
 		var items []string
 		for i := req.StartIndex; i < 3 && i < req.StartIndex+req.MaxResults; i++ {
 			items = append(items, fmt.Sprintf(`{"SupplierName":"Supplier %d","Total":10}`, i))
 		}
-		fmt.Fprintf(w, `{"Items":[%s],"TotalResults":3}`, strings.Join(items, ","))
+		fmt.Fprintf(w, `{"Items":[%s]}`, strings.Join(items, ","))
 	}))
-	all, err := c.ListAllExpenses(2, "")
+	all, err := c.ListAllExpenses(2, "", ExpenseFilter{FiscalYears: []int{2026}})
 	if err != nil || len(all) != 3 || all[2].SupplierName != "Supplier 2" {
 		t.Fatalf("expenses = %+v, %v", all, err)
 	}
-	want := "[/proxy/accounting/expenses/list@0/2 /proxy/accounting/expenses/list@2/2]"
+	want := "[/proxy/accounting/expenses/processed@0/2[2026] /proxy/accounting/expenses/processed@2/2[2026]]"
 	if fmt.Sprint(reqs) != want {
 		t.Errorf("requests = %v, want %s", reqs, want)
+	}
+}
+
+func TestListAllProcessingDocumentsTrustsTotal(t *testing.T) {
+	var reqs []string
+	c := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req processingRequest
+		json.NewDecoder(r.Body).Decode(&req)
+		reqs = append(reqs, fmt.Sprintf("%d/%d", req.StartIndex, req.MaxResults))
+		var items []string
+		for i := req.StartIndex; i < 4 && i < req.StartIndex+req.MaxResults; i++ {
+			items = append(items, fmt.Sprintf(`{"DocumentUniqueCode":"findoc_%d"}`, i))
+		}
+		fmt.Fprintf(w, `{"Items":[%s],"TotalResults":4}`, strings.Join(items, ","))
+	}))
+	all, err := c.ListAllProcessingDocuments(2, "")
+	if err != nil || len(all) != 4 || all[3].DocumentUniqueCode != "findoc_3" {
+		t.Fatalf("documents = %+v, %v", all, err)
+	}
+	if fmt.Sprint(reqs) != "[0/2 2/2]" {
+		t.Errorf("requests = %v, want a stop once TotalResults is reached", reqs)
 	}
 }
 
@@ -139,12 +159,11 @@ func TestListAllDefaultPageSize(t *testing.T) {
 		max = req.MaxResults
 		w.Write([]byte(`{"Items":[],"TotalResults":null}`))
 	}))
-	if _, err := c.ListAllQueuedExpenses(0, ""); err != nil || max != DefaultPageSize {
+	if _, err := c.ListAllProcessingDocuments(0, ""); err != nil || max != DefaultPageSize {
 		t.Errorf("MaxResults = %d, %v", max, err)
 	}
 }
 
-// Live e-Factura answers TotalResults with the length of the page it sent
 func TestListAllEFacturaIgnoresPageTotal(t *testing.T) {
 	c := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req listRequest

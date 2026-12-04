@@ -13,22 +13,18 @@ import (
 
 type marqueeTickMsg struct{}
 
-// marqueeTick drives the focused-row text scrolling
 func marqueeTick() tea.Cmd {
 	return tea.Tick(250*time.Millisecond, func(time.Time) tea.Msg { return marqueeTickMsg{} })
 }
 
-// searchDebounceMsg fires after a typing pause; only the latest seq applies
 type searchDebounceMsg struct{ seq int }
 
-// debounceSearch schedules a live search apply after a short typing pause
 func (m *Model) debounceSearch() tea.Cmd {
 	m.searchSeq++
 	seq := m.searchSeq
 	return tea.Tick(300*time.Millisecond, func(time.Time) tea.Msg { return searchDebounceMsg{seq} })
 }
 
-// applySearch commits the typed input as the active filter and refetches
 func (m *Model) applySearch() tea.Cmd {
 	query := strings.TrimSpace(m.searchInput)
 	if query == m.searchQuery {
@@ -38,22 +34,18 @@ func (m *Model) applySearch() tea.Cmd {
 	m.cursor = 0
 	m.viewportOffset = 0
 	m.marqueeOffset = 0
-	// The list is about to be replaced: in-flight page fetches are stale
 	m.listGen++
 	m.fetchingMore = false
 	return m.fetchActiveList()
 }
 
-// Init implements tea.Model
 func (m Model) Init() tea.Cmd {
-	// Demo mode: data already loaded, just tick the spinner for consistency
 	if m.demoMode {
 		return tea.Batch(m.spinner.Tick, marqueeTick())
 	}
 	return tea.Batch(m.spinner.Tick, marqueeTick(), m.fetchAll())
 }
 
-// fetchAll loads every tab's data concurrently
 func (m Model) fetchAll() tea.Cmd {
 	return tea.Batch(
 		m.fetchSummary,
@@ -70,27 +62,23 @@ func (m Model) fetchAll() tea.Cmd {
 	)
 }
 
-// Update implements tea.Model
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.KeyMsg:
-		// A pending delete confirmation takes the next key: y deletes,
-		// anything else cancels
+		m.notice = ""
 		if m.confirmDelete != nil {
-			id := m.confirmDelete.Id
+			code := m.confirmDelete.DocumentUniqueCode
 			m.confirmDelete = nil
 			switch msg.String() {
 			case "y", "Y":
 				m.loading = true
-				return m, m.deleteQueuedDocument(id)
+				return m, m.deleteQueuedDocument(code)
 			case "ctrl+c":
 				return m, tea.Quit
 			}
 			return m, nil
 		}
 
-		// Search input mode captures every key so typing q or h does not
-		// quit or switch tabs
 		if m.searching {
 			switch msg.String() {
 			case "enter":
@@ -108,8 +96,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case "ctrl+c":
 				return m, tea.Quit
 			default:
-				// KeySpace already carries the space in Runes, do not
-				// append it twice
 				if msg.Type == tea.KeyRunes || msg.Type == tea.KeySpace {
 					if msg.Type == tea.KeySpace {
 						m.searchInput += " "
@@ -138,6 +124,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "d", "delete":
 			if m.activeTab == TabQueue && m.queue != nil && m.cursor >= 0 && m.cursor < len(m.queue.Items) {
 				doc := m.queue.Items[m.cursor]
+				if doc.IsEFactura() {
+					m.notice = "e-Factura documents cannot be deleted, SOLO.ro processes them from ANAF"
+					break
+				}
 				m.confirmDelete = &doc
 			}
 		case "up", "k":
@@ -154,7 +144,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.detailOpen = false
 				break
 			}
-			// Clear an applied filter
 			if m.isListTab() && m.searchQuery != "" {
 				m.searchInput = ""
 				return m, m.applySearch()
@@ -172,12 +161,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, m.fetchYear()
 			}
 		case "r":
-			// Demo data has no API to refresh from
 			if m.demoMode {
 				break
 			}
 			m.loading = true
-			// The refreshed summary refetches the estimate too
 			m.estimateYear = 0
 			m.listGen++
 			m.fetchingMore = false
@@ -187,20 +174,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
 		m.height = msg.Height
-		// Fit the list viewport to the body: combined search/showing line
-		// with blank (2) and table header with border (2) are the list's
-		// own chrome
 		m.viewportSize = m.bodyHeight() - 4
 		if m.viewportSize < 3 {
 			m.viewportSize = 3
 		}
-		// Keep the cursor visible after a resize, using the effective
-		// per-tab viewport (the rejected warning block shrinks it)
 		size := m.tabViewportSize()
 		if m.cursor >= m.viewportOffset+size {
 			m.viewportOffset = m.cursor - size + 1
 		} else if m.viewportOffset > 0 {
-			// Pull the list up if the larger viewport leaves dead space
 			maxOffset := m.getMaxCursor() - size
 			if maxOffset < 0 {
 				maxOffset = 0
@@ -214,17 +195,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 	case summaryMsg:
-		// Drop stale responses from rapid year switching: only the summary
-		// for the currently selected year may land (m.year is 0 only
-		// before the very first response)
 		if msg != nil && m.year != 0 && msg.Year != m.year {
 			return m, nil
 		}
 		m.summary = msg
 		var cmd tea.Cmd
 		if m.summary != nil {
-			// The first summary establishes the current fiscal year, the
-			// upper bound for [ and ] year switching
 			if m.maxYear == 0 {
 				m.maxYear = m.summary.Year
 			}
@@ -232,8 +208,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.taxConfig != nil {
 				m.taxBreakdown = taxes.Calculate(m.summary.TotalRevenues, m.summary.TotalDeductibleExpenses, m.taxConfig)
 			}
-			// The first summary and a refresh resolve the year the estimate
-			// is fetched for, year switches already requested it
 			if m.estimateYear != m.year && !m.demoMode {
 				m.taxEstimate = nil
 				m.estimateYear = m.year
@@ -245,7 +219,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, cmd
 
 	case taxEstimateMsg:
-		// Same stale-year guard as summaryMsg
 		if msg.year != m.year {
 			return m, nil
 		}
@@ -255,11 +228,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case companyMsg:
 		m.company = msg
-		// Company is optional, don't block loading
 
 	case caenMsg:
 		m.caenCodes = msg
-		// CAEN codes are optional, don't block loading
 
 	case alertsMsg:
 		m.alerts = msg
@@ -305,7 +276,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case revenuesPageMsg:
 		if msg.gen != m.listGen {
-			return m, nil // Stale page from a replaced list, drop it
+			return m, nil
 		}
 		if m.revenues != nil && msg.resp != nil {
 			m.revenues.Items = append(m.revenues.Items, msg.resp.Items...)
@@ -313,7 +284,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.notePage(TabRevenues, len(msg.resp.Items))
 		}
 		m.fetchingMore = false
-		// Keep loading until complete while the chart is visible
 		if m.activeTab == TabChart {
 			return m, m.fetchRestOfRevenues()
 		}
@@ -358,15 +328,17 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case deleteSuccessMsg:
 		if m.demoMode {
-			m.removeQueued(msg.id)
+			m.removeQueued(msg.code)
 			m.loading = false
 			return m, nil
 		}
 		m.loading = true
-		// Refresh queue after deletion
 		return m, m.fetchQueue
 
 	case tea.MouseMsg:
+		if msg.Action == tea.MouseActionPress {
+			m.notice = ""
+		}
 		if m.confirmDelete != nil && msg.Action == tea.MouseActionPress {
 			m.confirmDelete = nil
 			return m, nil
@@ -384,7 +356,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 	case searchDebounceMsg:
-		// Live filter: apply only the latest pending tick while still typing
 		if m.searching && msg.seq == m.searchSeq {
 			return m, m.applySearch()
 		}
@@ -402,8 +373,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// canSwitchYear limits [ and ] to the year-scoped tabs. Demo mode has no
-// API to refetch from and the bound is unknown until the first summary
 func (m Model) canSwitchYear() bool {
 	switch m.activeTab {
 	case TabDashboard, TabTaxes, TabChart:
@@ -412,7 +381,6 @@ func (m Model) canSwitchYear() bool {
 	return false
 }
 
-// isListTab reports whether the active tab shows a navigable list
 func (m Model) isListTab() bool {
 	switch m.activeTab {
 	case TabRevenues, TabExpenses, TabEFactura, TabQueue:
@@ -421,9 +389,6 @@ func (m Model) isListTab() bool {
 	return false
 }
 
-// setTab switches the active tab and resets per-tab navigation state.
-// An active search belongs to the tab it was typed on, so it is cleared
-// and the list is refetched unfiltered
 func (m *Model) setTab(t Tab) tea.Cmd {
 	hadQuery := m.searchQuery != ""
 	m.activeTab = t
@@ -435,14 +400,12 @@ func (m *Model) setTab(t Tab) tea.Cmd {
 	m.searching = false
 	m.searchInput = ""
 	m.searchQuery = ""
-	// In-flight page fetches belong to the previous tab's list
 	m.listGen++
 	m.fetchingMore = false
 	if hadQuery && !m.demoMode {
 		return m.fetchAll()
 	}
 	if t == TabChart {
-		// The chart aggregates the complete invoice list
 		return m.fetchRestOfRevenues()
 	}
 	return nil
@@ -464,7 +427,6 @@ func (m *Model) scrollUp() {
 
 func (m *Model) scrollDown() tea.Cmd {
 	if m.activeTab == TabTaxes {
-		// Must match the viewport math in renderTaxesViewport
 		availHeight := m.bodyHeight() - 1
 		maxScroll := m.taxesLines - availHeight
 		if maxScroll < 0 {
@@ -488,15 +450,13 @@ func (m *Model) scrollDown() tea.Cmd {
 	return m.maybeFetchMore()
 }
 
-// removeQueued drops a deleted document from the loaded queue, keeping the
-// cursor and viewport inside the shorter list
-func (m *Model) removeQueued(id int) {
+func (m *Model) removeQueued(code string) {
 	if m.queue == nil {
 		return
 	}
 	items := m.queue.Items[:0:0]
 	for _, q := range m.queue.Items {
-		if q.Id != id {
+		if q.DocumentUniqueCode != code {
 			items = append(items, q)
 		}
 	}
@@ -513,7 +473,6 @@ func (m *Model) removeQueued(id int) {
 	}
 }
 
-// updateTaxesLines recounts the Taxes tab content for scroll bounds
 func (m *Model) updateTaxesLines() {
 	if m.taxBreakdown != nil {
 		m.taxesLines = len(strings.Split(m.renderTaxes(), "\n"))
@@ -526,7 +485,6 @@ func (m *Model) checkLoadingDone() {
 	}
 }
 
-// getMaxCursor returns the number of items in the current tab's list
 func (m Model) getMaxCursor() int {
 	switch m.activeTab {
 	case TabRevenues:

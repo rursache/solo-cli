@@ -14,10 +14,6 @@ import (
 	"testing"
 )
 
-// The e2e suite builds the real binary once and runs it against a mock
-// SOLO.ro API with an isolated HOME, exercising the full stack: flag
-// parsing, config and cookie files, login flow and command output
-
 var binPath string
 
 func TestMain(m *testing.M) {
@@ -36,7 +32,6 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// mockAPI is a fake SOLO.ro backend with hit counters for behavioral asserts
 type mockAPI struct {
 	server     *httptest.Server
 	sso        *httptest.Server
@@ -46,23 +41,21 @@ type mockAPI struct {
 	deleteHits atomic.Int32
 	uploadHits atomic.Int32
 	ssoBroken  atomic.Bool
-	// alertsOn makes the VAT and procura alert endpoints report active alerts
-	alertsOn atomic.Bool
+	alertsOn   atomic.Bool
 
 	mu       sync.Mutex
 	listReqs map[string][]string
+	bodies   map[string][]string
 }
 
-// listTotal is what a mock list answers in TotalResults
 type listTotal int
 
 const (
-	totalNull listTotal = iota // null, like the revenues, expenses, queued, rejected and customers lists live
-	totalPage                  // the length of the page sent, like e-Factura live
-	totalReal                  // the size of the whole list
+	totalNull listTotal = iota
+	totalPage
+	totalReal
 )
 
-// servePage answers a list request with the StartIndex/MaxResults slice of items
 func (m *mockAPI) servePage(w http.ResponseWriter, r *http.Request, mode listTotal, items ...string) {
 	var req struct{ StartIndex, MaxResults int }
 	json.NewDecoder(r.Body).Decode(&req)
@@ -83,7 +76,6 @@ func (m *mockAPI) servePage(w http.ResponseWriter, r *http.Request, mode listTot
 	fmt.Fprintf(w, `{"Items":[%s],"TotalResults":%s}`, strings.Join(items[start:end], ","), total)
 }
 
-// takeListReqs returns and clears the "start/max" pairs a list path received
 func (m *mockAPI) takeListReqs(path string) string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -92,7 +84,6 @@ func (m *mockAPI) takeListReqs(path string) string {
 	return strings.Join(reqs, " ")
 }
 
-// Minimal cont.solo.ro pages, enough to drive the real SSO parser
 const (
 	e2eEmailPage = `<html><body><form method="post" id="emailForm" action="/login">
 <input type="email" name="Input.Email" value="" /><input name="__RequestVerificationToken" type="hidden" value="t1" /></form></body></html>`
@@ -109,6 +100,21 @@ const (
 )
 
 const mockCompanyID = "0123456789abcdef0123456789abcdef"
+
+const (
+	e2eExpense = `{"UniqueCode":"exp_1","FindocsDocumentCode":"findoc_e1","DocumentCode":"doc_e1","SupplierName":"Hosting SRL","PurchaseDate":"2026-03-01T00:00:00+02:00",
+		"Total":99.99,"Category":"Servicii","Currency":{"ShortName":"RON"},"Deductibility":"Deductibilă 100%","DeductibilityKind":"Full","DeductiblePercentage":100,"DeductibleLocalTotal":99.99}`
+	e2eRejected = `{"DocumentUniqueCode":"findoc_r7","OriginalFileName":"blurry.jpg","DocumentSourceCode":"falcon-raw","AllowResubmit":true,
+		"UploadedOn":"2026-05-02T08:00:00+03:00","ReasonName":"Ilizibil","ReasonExplanation":"unreadable"}`
+	e2eQueued    = `{"DocumentUniqueCode":"findoc_q42","OriginalFileName":"receipt.pdf","DocumentSourceCode":"falcon-raw","DaysWaiting":3,"Tier":"Late","EstimatedReadyOn":"2026-06-10T00:00:00+03:00"}`
+	e2eQueuedSPV = `{"DocumentUniqueCode":"findoc_spv1","OriginalFileName":"","DocumentSourceCode":"spv","DaysWaiting":1,"Tier":"Ok","EstimatedReadyOn":"2026-06-20T00:00:00+03:00",
+		"PartyName":"Telecom SA","Total":500,"CurrencyCode":"RON"}`
+
+	e2eExpenseLine  = "99.99 RON\tServicii\tHosting SRL\tfindoc_e1\t2026-03-01\tFull 100%\t99.99\texp_1\n"
+	e2eQueueLines   = "receipt.pdf\t3 days\tOVERDUE\tfindoc_q42\tupload\t\t\t2026-06-10\nfindoc_spv1\t1 days\t\tfindoc_spv1\te-Factura\tTelecom SA\t500.00 RON\t2026-06-20\n"
+	e2eRejectedLine = "blurry.jpg\tIlizibil: unreadable\tfindoc_r7\tupload again\t\t\t2026-05-02\n"
+	e2eDocCounts    = "Expense documents processing: 2 (1 uploaded, 1 e-Factura)\nRejected expense documents: 1 to resolve, 0 informational\n"
+)
 
 func newMockAPI(t *testing.T) *mockAPI {
 	t.Helper()
@@ -143,23 +149,30 @@ func newMockAPI(t *testing.T) *mockAPI {
 			`{"UniqueCode":"inv_001","SerialCode":"INV-001","ClientName":"ACME Corp","Total":1000.50,"IsPaid":true,"Currency":{"ShortName":"RON"}}`,
 			`{"UniqueCode":"inv_002","SerialCode":"INV-002","ClientName":"Globex","Total":250.25,"IsPaid":false,"Currency":{"ShortName":"EUR"}}`)
 	})
-	mux.HandleFunc("/proxy/accounting/expenses/list", func(w http.ResponseWriter, r *http.Request) {
-		m.servePage(w, r, totalNull, `{"SupplierName":"Hosting SRL","Total":99.99,"Category":"Servicii","Currency":{"ShortName":"RON"}}`)
+	mux.HandleFunc("/proxy/accounting/expenses/processed", func(w http.ResponseWriter, r *http.Request) {
+		m.servePage(w, r, totalNull, e2eExpense)
 	})
-	mux.HandleFunc("/proxy/accounting/expenses/rejected", func(w http.ResponseWriter, r *http.Request) {
-		m.servePage(w, r, totalNull, `{"Id":7,"DocumentName":"blurry.jpg","Reason":"unreadable"}`)
+	mux.HandleFunc("/api/processing-documents/rejected", func(w http.ResponseWriter, r *http.Request) {
+		m.servePage(w, r, totalNull, e2eRejected)
 	})
-	mux.HandleFunc("/proxy/accounting/expenses/queued", func(w http.ResponseWriter, r *http.Request) {
-		m.servePage(w, r, totalNull, `{"Id":42,"DocumentName":"receipt.pdf","DaysPassed":3,"IsOverdue":true}`)
+	mux.HandleFunc("/api/processing-documents/list", func(w http.ResponseWriter, r *http.Request) {
+		m.servePage(w, r, totalReal, e2eQueued, e2eQueuedSPV)
+	})
+	mux.HandleFunc("/api/processing-documents/summary", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"TotalDocuments":2,"BySource":[{"DocumentSourceCode":"falcon-raw","Count":1},{"DocumentSourceCode":"spv","Count":1}]}`)
+	})
+	mux.HandleFunc("/api/processing-documents/rejected-summary", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"ToResolve":1,"JustSoYouKnow":0}`)
 	})
 	deleteDoc := func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodDelete {
 			m.deleteHits.Add(1)
 		}
-		fmt.Fprint(w, `{}`)
+		fmt.Fprint(w, `{"Ok":true}`)
 	}
-	mux.HandleFunc("/proxy/accounting/expenses/42", deleteDoc)
-	mux.HandleFunc("/proxy/accounting/expenses/7", deleteDoc)
+	mux.HandleFunc("/api/processing-documents/findoc_q42", deleteDoc)
+	mux.HandleFunc("/api/processing-documents/findoc_r7", deleteDoc)
+	mux.HandleFunc("/api/processing-documents/findoc_spv1", deleteDoc)
 	mux.HandleFunc("/proxy/accounting/e-invoice/list-expenses", func(w http.ResponseWriter, r *http.Request) {
 		m.servePage(w, r, totalPage,
 			`{"SerialCode":"EF-9","TotalAmount":500,"CurrencyCode":"RON","InvoiceDate":"2026-06-01","PartyName":"Telecom SA"}`,
@@ -175,7 +188,6 @@ func newMockAPI(t *testing.T) *mockAPI {
 		fmt.Fprint(w, `[{"Id":1,"IsPrimary":true,"Code":"6201","Name":"Software development"},{"Id":2,"IsPrimary":false,"Code":"6202","Name":"IT consultancy"}]`)
 	})
 	mux.HandleFunc("/proxy/accounting/tax-declaration/tax-estimate/", func(w http.ResponseWriter, r *http.Request) {
-		// Matches the local calculator for the summary above (net 30000)
 		fmt.Fprint(w, `{"FiscalYear":2026,"TotalRevenues":50000,"HasDeductibleExpenses":true,"TotalDeductibleExpenses":20000,
 			"HasTaxableRevenue":true,"TaxableRevenue":30000,"IncomeTax":2700,"RetirementTax":0,"HealthTax":3000,"TotalTaxes":5700}`)
 	})
@@ -267,7 +279,6 @@ func newMockAPI(t *testing.T) *mockAPI {
 	return m
 }
 
-// env is one isolated user environment: a HOME with config and cookie files
 type env struct {
 	home       string
 	configPath string
@@ -290,12 +301,9 @@ func newEnv(t *testing.T, password string) *env {
 	return &env{home: home, configPath: configPath}
 }
 
-// run executes the real binary and returns stdout, stderr and the exit code
 func (e *env) run(t *testing.T, api *mockAPI, args ...string) (string, string, int) {
 	t.Helper()
 	cmd := exec.Command(binPath, append([]string{"--config", e.configPath}, args...)...)
-	// The SSO mock is addressed as localhost so its cookies stay apart from
-	// the falcon mock on 127.0.0.1, like cont.solo.ro and falcon.solo.ro
 	ssoBase := strings.Replace(api.sso.URL, "127.0.0.1", "localhost", 1)
 	cmd.Env = append(os.Environ(), "HOME="+e.home, "SOLO_API_BASE="+api.server.URL, "SOLO_SSO_BASE="+ssoBase)
 	var stdout, stderr strings.Builder
@@ -347,7 +355,7 @@ func TestE2EUnknownCommand(t *testing.T) {
 
 func TestE2EMissingCredentials(t *testing.T) {
 	api := newMockAPI(t)
-	e := newEnv(t, "") // no config file
+	e := newEnv(t, "")
 
 	_, errOut, code := e.run(t, api, "summary")
 	if code != 1 {
@@ -357,7 +365,6 @@ func TestE2EMissingCredentials(t *testing.T) {
 		t.Errorf("stderr missing credentials error: %q", errOut)
 	}
 
-	// The empty config must have been auto-created with safe permissions
 	info, err := os.Stat(e.configPath)
 	if err != nil {
 		t.Fatalf("config not auto-created: %v", err)
@@ -388,7 +395,7 @@ func TestE2ESummaryAndSessionReuse(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("summary failed (%d): %s", code, errOut)
 	}
-	want := "Year: 2026\nRevenues: 50000.00 RON\nExpenses: 20000.00 RON\nTaxes: 6000.00 RON\n"
+	want := "Year: 2026\nRevenues: 50000.00 RON\nExpenses: 20000.00 RON\nTaxes: 6000.00 RON\n" + e2eDocCounts
 	if out != want {
 		t.Errorf("summary output:\n%q\nwant:\n%q", out, want)
 	}
@@ -399,7 +406,6 @@ func TestE2ESummaryAndSessionReuse(t *testing.T) {
 		t.Errorf("legacy login hits = %d, want 0", got)
 	}
 
-	// Cookies must persist with safe permissions and be reused on the next run
 	cookiePath := filepath.Join(e.home, ".config", "solo-cli", "cookies.json")
 	info, err := os.Stat(cookiePath)
 	if err != nil {
@@ -435,8 +441,6 @@ func TestE2ELegacyFallback(t *testing.T) {
 	}
 }
 
-// Without a terminal a 2FA account must fail clearly, and once known it
-// must not even start a login that would text another code
 func TestE2EMFANonInteractive(t *testing.T) {
 	api := newMockAPI(t)
 	e := newEnv(t, "mfa-password")
@@ -479,11 +483,10 @@ func TestE2EListCommands(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("expenses exit %d", code)
 	}
-	if out != "99.99 RON\tServicii\tHosting SRL\n" {
+	if out != e2eExpenseLine {
 		t.Errorf("expenses output: %q", out)
 	}
-	// Rejected expenses must surface as a stderr warning, not pollute stdout
-	if !strings.Contains(errOut, "blurry.jpg") || !strings.Contains(errOut, "unreadable") {
+	if !strings.Contains(errOut, "blurry.jpg - Ilizibil: unreadable (upload again, ID: findoc_r7)") {
 		t.Errorf("stderr missing rejected warning: %q", errOut)
 	}
 
@@ -491,7 +494,7 @@ func TestE2EListCommands(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("queue exit %d", code)
 	}
-	if out != "receipt.pdf\t3 days\tOVERDUE\t(ID: 42)\n" {
+	if out != e2eQueueLines {
 		t.Errorf("queue output: %q", out)
 	}
 
@@ -522,7 +525,6 @@ func TestE2EListPaging(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// TotalResults null pages until a short or empty page
 	out, errOut, code := e.run(t, api, "revenues")
 	wantRev := "INV-001\t1000.50 RON\tPAID\tACME Corp\tinv_001\nINV-002\t250.25 EUR\tUNPAID\tGlobex\tinv_002\n"
 	if code != 0 || out != wantRev {
@@ -544,26 +546,24 @@ func TestE2EListPaging(t *testing.T) {
 	}
 
 	out, errOut, code = e.run(t, api, "expenses")
-	if code != 0 || out != "99.99 RON\tServicii\tHosting SRL\n" || !strings.Contains(errOut, "1 rejected expense(s)") {
+	if code != 0 || out != e2eExpenseLine || !strings.Contains(errOut, "1 rejected expense document(s)") {
 		t.Errorf("expenses: code %d, out %q, stderr %q", code, out, errOut)
 	}
-	if got := api.takeListReqs("/proxy/accounting/expenses/list"); got != "0/1 1/1" {
+	if got := api.takeListReqs("/proxy/accounting/expenses/processed"); got != "0/1 1/1" {
 		t.Errorf("expenses pages = %q, want 0/1 1/1", got)
 	}
-	if got := api.takeListReqs("/proxy/accounting/expenses/rejected"); got != "0/1 1/1" {
+	if got := api.takeListReqs("/api/processing-documents/rejected"); got != "0/1 1/1" {
 		t.Errorf("rejected expenses pages = %q, want 0/1 1/1", got)
 	}
 
 	out, _, code = e.run(t, api, "queue")
-	if code != 0 || out != "receipt.pdf\t3 days\tOVERDUE\t(ID: 42)\n" {
+	if code != 0 || out != e2eQueueLines {
 		t.Errorf("queue: code %d, out %q", code, out)
 	}
-	if got := api.takeListReqs("/proxy/accounting/expenses/queued"); got != "0/1 1/1" {
-		t.Errorf("queue pages = %q, want 0/1 1/1", got)
+	if got := api.takeListReqs("/api/processing-documents/list"); got != "0/1 1/1" {
+		t.Errorf("queue pages = %q, want 0/1 1/1, a real TotalResults ends paging", got)
 	}
 
-	// e-Factura answers TotalResults with the page length, a full page of
-	// one must not end the list
 	out, _, code = e.run(t, api, "efactura")
 	if code != 0 || strings.Count(out, "\n") != 2 || !strings.Contains(out, "EF-10") {
 		t.Errorf("efactura: code %d, out %q", code, out)
@@ -577,16 +577,15 @@ func TestE2EQueueDelete(t *testing.T) {
 	api := newMockAPI(t)
 	e := newEnv(t, "good-password")
 
-	// Without a terminal and without --yes nothing is deleted
-	out, errOut, code := e.run(t, api, "queue", "delete", "42")
-	if code != 1 || out != "" || !strings.Contains(errOut, "Delete expense document receipt.pdf (ID 42) needs confirmation, pass --yes (-y)") {
+	out, errOut, code := e.run(t, api, "queue", "delete", "findoc_q42")
+	if code != 1 || out != "" || !strings.Contains(errOut, "Delete expense document receipt.pdf (findoc_q42) needs confirmation, pass --yes (-y)") {
 		t.Errorf("unconfirmed delete: code %d, out %q, stderr %q", code, out, errOut)
 	}
 	if got := api.deleteHits.Load(); got != 0 {
 		t.Fatalf("DELETE hits without --yes = %d, want 0", got)
 	}
 
-	out, errOut, code = e.run(t, api, "queue", "delete", "42", "-y")
+	out, errOut, code = e.run(t, api, "queue", "delete", "findoc_q42", "-y")
 	if code != 0 || out != "Document deleted\n" {
 		t.Fatalf("queue delete: code %d, out %q, stderr %q", code, out, errOut)
 	}
@@ -594,25 +593,36 @@ func TestE2EQueueDelete(t *testing.T) {
 		t.Errorf("DELETE hits = %d, want 1", got)
 	}
 
-	// The id shown by expenses rejected deletes the rejected document
 	out, errOut, code = e.run(t, api, "expenses", "rejected")
-	if code != 0 || out != "blurry.jpg\tunreadable\t(ID: 7)\n" {
+	if code != 0 || out != e2eRejectedLine {
 		t.Fatalf("expenses rejected: code %d, out %q, stderr %q", code, out, errOut)
 	}
-	out, errOut, code = e.run(t, api, "queue", "delete", "7", "-y")
+	out, errOut, code = e.run(t, api, "queue", "delete", "findoc_r7", "-y")
 	if code != 0 || out != "Document deleted\n" || api.deleteHits.Load() != 2 {
 		t.Fatalf("rejected delete: code %d, out %q, stderr %q, hits %d", code, out, errOut, api.deleteHits.Load())
 	}
 
-	// Ids missing from the queued and rejected lists are refused
-	_, errOut, code = e.run(t, api, "queue", "delete", "99", "--yes")
-	if code != 1 || !strings.Contains(errOut, "no queued or rejected expense document with ID 99") || !strings.Contains(errOut, "expenses rejected") {
-		t.Errorf("unknown id: code %d, stderr %q", code, errOut)
+	_, errOut, code = e.run(t, api, "queue", "delete", "findoc_spv1", "-y")
+	if code != 1 || !strings.Contains(errOut, "is an e-Factura document") || !strings.Contains(errOut, "does not let them be deleted") {
+		t.Errorf("e-Factura delete must be refused locally: code %d, stderr %q", code, errOut)
 	}
 
-	_, errOut, code = e.run(t, api, "queue", "delete", "abc")
-	if code != 1 || !strings.Contains(errOut, "invalid ID") {
-		t.Errorf("invalid id: code %d, stderr %q", code, errOut)
+	_, errOut, code = e.run(t, api, "queue", "delete", "findoc_zzz", "--yes")
+	if code != 1 || !strings.Contains(errOut, "no queued or rejected expense document findoc_zzz") || !strings.Contains(errOut, "expenses rejected") {
+		t.Errorf("unknown code: code %d, stderr %q", code, errOut)
+	}
+
+	ssoHits := api.ssoHits.Load()
+	_, errOut, code = e.run(t, api, "queue", "delete", "42")
+	if code != 1 || !strings.Contains(errOut, "findoc_ code") {
+		t.Errorf("old numeric id: code %d, stderr %q", code, errOut)
+	}
+	_, errOut, code = e.run(t, api, "queue", "delete")
+	if code != 1 || !strings.Contains(errOut, "missing document code") {
+		t.Errorf("missing code: code %d, stderr %q", code, errOut)
+	}
+	if api.ssoHits.Load() != ssoHits {
+		t.Error("argument errors must fail before signing in")
 	}
 	if got := api.deleteHits.Load(); got != 2 {
 		t.Errorf("DELETE hits = %d, want still 2", got)
@@ -635,7 +645,6 @@ func TestE2EUpload(t *testing.T) {
 	if !strings.Contains(out, "Uploaded: receipt.pdf") {
 		t.Errorf("upload output: %q", out)
 	}
-	// Both the multipart upload and the confirm call must have happened
 	if got := api.uploadHits.Load(); got != 2 {
 		t.Errorf("upload+confirm hits = %d, want 2", got)
 	}
@@ -646,9 +655,6 @@ func TestE2EUpload(t *testing.T) {
 	}
 }
 
-// The CLI taxes command must produce the exact numbers taxes.Calculate
-// produces for the TUI: net 30000 at SMB 4050 is 7.4 salarii, so CAS is
-// exempt, CASS is proportional 3000 and income tax is 2700
 func TestE2ETaxesMathAndConfigFile(t *testing.T) {
 	api := newMockAPI(t)
 	e := newEnv(t, "good-password")
@@ -673,7 +679,6 @@ func TestE2ETaxesMathAndConfigFile(t *testing.T) {
 		}
 	}
 
-	// taxes.json must have been auto-created with the correct 2026 defaults
 	taxesPath := filepath.Join(e.home, ".config", "solo-cli", "taxes.json")
 	data, err := os.ReadFile(taxesPath)
 	if err != nil {
@@ -766,7 +771,6 @@ func TestE2EAlerts(t *testing.T) {
 	api := newMockAPI(t)
 	e := newEnv(t, "good-password")
 
-	// No active alert keeps stdout empty for scripts
 	out, errOut, code := e.run(t, api, "alerts")
 	if code != 0 || out != "" || !strings.HasSuffix(errOut, "No alerts\n") {
 		t.Errorf("no alerts: code %d, out %q, stderr %q", code, out, errOut)
@@ -784,9 +788,8 @@ func TestE2EAlerts(t *testing.T) {
 		t.Errorf("alerts: code %d\nstdout %q\nwant   %q", code, out, want)
 	}
 
-	// summary keeps its stdout and adds the alerts on stderr
 	out, errOut, code = e.run(t, api, "summary")
-	if code != 0 || out != "Year: 2026\nRevenues: 50000.00 RON\nExpenses: 20000.00 RON\nTaxes: 6000.00 RON\n" {
+	if code != 0 || out != "Year: 2026\nRevenues: 50000.00 RON\nExpenses: 20000.00 RON\nTaxes: 6000.00 RON\n"+e2eDocCounts {
 		t.Errorf("summary stdout changed: code %d, out %q", code, out)
 	}
 	if !strings.Contains(errOut, "Alert: Close to the VAT threshold\n  Revenues are getting close") {
@@ -812,7 +815,6 @@ func TestE2ERevenueQueue(t *testing.T) {
 		t.Errorf("revenues rejected: code %d, out %q", code, out)
 	}
 
-	// Unknown subcommands fail before any sign in
 	_, errOut, code = e.run(t, api, "revenues", "bogus")
 	if code != 1 || !strings.Contains(errOut, `unknown revenues subcommand "bogus"`) {
 		t.Errorf("bogus subcommand: code %d, stderr %q", code, errOut)

@@ -8,11 +8,6 @@ import (
 	"solo-cli/config"
 )
 
-// Live integration tests against the real SOLO.ro API using the developer's
-// own credentials from ~/.config/solo-cli. Strictly read-only: no uploads,
-// no deletions. Run with:
-//
-//	go test -tags live ./client -v
 func liveClient(t *testing.T) *Client {
 	t.Helper()
 
@@ -30,7 +25,6 @@ func liveClient(t *testing.T) *Client {
 		t.Fatal(err)
 	}
 
-	// Reuse the saved session like the CLI does, login only if stale
 	if loaded, _ := c.LoadCookies(); loaded {
 		if _, err := c.GetSummary(); err == nil {
 			return c
@@ -71,20 +65,20 @@ func TestLiveListEndpoints(t *testing.T) {
 		t.Logf("revenues: %d items", len(resp.Items))
 	}
 
-	if resp, err := c.ListExpenses(0, 5, ""); err != nil {
+	if resp, err := c.ListExpenses(0, 5, "", ExpenseFilter{}); err != nil {
 		t.Errorf("ListExpenses: %v", err)
 	} else {
 		t.Logf("expenses: %d items", len(resp.Items))
 	}
 
-	if resp, err := c.ListQueuedExpenses(0, 5, ""); err != nil {
-		t.Errorf("ListQueuedExpenses: %v", err)
+	if resp, err := c.ListProcessingDocuments(0, 5, ""); err != nil {
+		t.Errorf("ListProcessingDocuments: %v", err)
 	} else {
 		t.Logf("queue: %d items", len(resp.Items))
 	}
 
-	if resp, err := c.ListRejectedExpenses(0, 5); err != nil {
-		t.Errorf("ListRejectedExpenses: %v", err)
+	if resp, err := c.ListRejectedDocuments(0, 5); err != nil {
+		t.Errorf("ListRejectedDocuments: %v", err)
 	} else {
 		t.Logf("rejected: %d items", len(resp.Items))
 	}
@@ -96,9 +90,6 @@ func TestLiveListEndpoints(t *testing.T) {
 	}
 }
 
-// Years before the account existed return clean zeros (Year echoed back,
-// totals 0, HasTaxes false), not errors. The TUI year switcher relies on
-// this: selecting a no-data year shows zeros instead of breaking
 func TestLiveYearWithoutData(t *testing.T) {
 	c := liveClient(t)
 
@@ -114,8 +105,6 @@ func TestLiveYearWithoutData(t *testing.T) {
 	}
 }
 
-// The server must actually honor SearchText, otherwise the TUI search
-// would silently show unfiltered results
 func TestLiveSearchFilters(t *testing.T) {
 	c := liveClient(t)
 

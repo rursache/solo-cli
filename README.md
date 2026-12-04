@@ -8,11 +8,11 @@ A terminal-based user interface for [SOLO.ro](https://solo.ro), an online accoun
 
 - 🔐 Sign in through cont.solo.ro with two-factor authentication support
 - 📊 Dashboard with company info and yearly summary
-- 💰 View revenues and expenses
+- 💰 View revenues and expenses, filter expenses by year, deductibility, category or source and see why each one is (not) deductible
 - 🧾 Invoice details, PDF and e-Factura XML downloads, mark paid or unpaid, delete the newest invoice
 - 📄 e-Factura: received documents, the status of issued invoices, manual and early sending, sending preferences
 - 📤 Upload expense and revenue documents (PDF, Images)
-- 🗑️ Delete queued or rejected expense and revenue documents
+- 🗑️ Delete queued or rejected expense and revenue documents (e-Factura documents stay, SOLO.ro does not let them be deleted)
 - 📁 Filed declarations, Documente PFA and the cash flow register as files
 - 🏛️ Declaratia Unica status with the filing deadline and account alerts (VAT threshold, CAEN, procura)
 - 🏢 Company profile with VIES and bank accounts, subscription, referral, clients and BNR exchange rates
@@ -115,15 +115,16 @@ Navigate with keyboard:
 - `Enter` - Show every field of the selected row
 - `/` - Search the active list
 - `[` `]` - Switch year (Dashboard, Taxes and Chart)
-- `d` - Delete the selected document (Queue tab only, asks `y/n` first)
+- `d` - Delete the selected document (Queue tab only, asks `y/n` first, e-Factura documents cannot be deleted)
 - `r` - Refresh data
 - `q` - Quit
 
 **Tabs:** Dashboard → Revenues → Expenses → e-Factura → Queue → Taxes → Chart
 
 - **Dashboard**: company details, the yearly summary and a panel with the Declaratia Unica status for last year (with its 25 May deadline) and the active VAT, CAEN and power of attorney alerts
-- **Revenues** and **Expenses**: lists with a warning block above them when SOLO.ro rejected uploaded documents
-- **Taxes**: the local CAS, CASS and income tax breakdown followed by SOLO.ro's own estimate for the same year, with any line that differs flagged
+- **Revenues** and **Expenses**: lists with a warning block above them when SOLO.ro rejected uploaded documents. Expenses show the deductibility and the detail (Enter) the deductible amount, the reason and the amortization schedule
+- **Queue**: uploaded and e-Factura documents still being processed, with days waiting, estimated ready date, source and total
+- **Taxes**: the local CAS, CASS and income tax breakdown followed by SOLO.ro's own estimate for the same year, with any line that differs flagged, the 2% protocol limit and the tax your expenses saved
 
 Run `solo-cli demo` to try the TUI with mock data, no account needed
 
@@ -158,11 +159,14 @@ solo-cli efactura settings          # SPV connection and sending preferences
 solo-cli efactura settings set --delay 0 --contact-info yes -y
 
 # Expenses
-solo-cli expenses                   # List expenses (alias: exp)
-solo-cli expenses rejected          # Rejected expense documents with their IDs
-solo-cli expenses download <code>   # Save an expense document
-solo-cli queue                      # Expense queue (alias: q)
-solo-cli queue delete 123 -y        # Delete a queued or rejected expense document
+solo-cli expenses                   # List expenses with deductibility (alias: exp)
+solo-cli expenses --year 2026 --deductibility partial --source efactura
+solo-cli expenses filters           # Category groups and sources the filters accept
+solo-cli expenses show <exp_code>   # Deductibility breakdown and amortization of one expense
+solo-cli expenses rejected          # Rejected expense documents with the reason
+solo-cli expenses download <code>   # Save an expense document (--original for the e-Factura XML)
+solo-cli queue                      # Documents still being processed, e-Factura included (alias: q)
+solo-cli queue delete findoc_x -y   # Delete a queued or rejected uploaded document
 solo-cli upload file.pdf            # Upload expense document (alias: up)
 solo-cli upload -r invoice.pdf      # Upload revenue document
 

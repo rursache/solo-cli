@@ -11,7 +11,6 @@ import (
 	"time"
 )
 
-// newTestClient spins up a mock SOLO.ro server and points the client at it
 func newTestClient(t *testing.T, handler http.Handler) *Client {
 	t.Helper()
 	server := httptest.NewServer(handler)
@@ -28,8 +27,6 @@ func newTestClient(t *testing.T, handler http.Handler) *Client {
 	return c
 }
 
-// A cont.solo.ro outage (here a 404 for the SSO page) falls back to the
-// legacy JSON login
 func TestLegacyLoginSuccess(t *testing.T) {
 	c := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/login" {
@@ -131,52 +128,6 @@ func TestListRevenues(t *testing.T) {
 	}
 }
 
-func TestListExpensesAndQueueAndRejected(t *testing.T) {
-	c := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/proxy/accounting/expenses/list":
-			json.NewEncoder(w).Encode(ExpenseListResponse{Items: []Expense{
-				{SupplierName: "Vendor", Total: 99.99, Category: "Software"},
-			}})
-		case "/proxy/accounting/expenses/queued":
-			json.NewEncoder(w).Encode(QueuedExpenseResponse{Items: []QueuedExpense{
-				{Id: 42, DocumentName: "receipt.pdf", DaysPassed: 3},
-			}})
-		case "/proxy/accounting/expenses/rejected":
-			json.NewEncoder(w).Encode(RejectedExpenseResponse{Items: []RejectedExpense{
-				{Id: 7, DocumentName: "blurry.jpg", Reason: "unreadable"},
-			}})
-		default:
-			t.Errorf("unexpected path: %s", r.URL.Path)
-		}
-	}))
-
-	expenses, err := c.ListExpenses(0, 10, "")
-	if err != nil || len(expenses.Items) != 1 {
-		t.Errorf("ListExpenses: %v, items %d", err, len(expenses.Items))
-	}
-	queue, err := c.ListQueuedExpenses(0, 10, "")
-	if err != nil || len(queue.Items) != 1 || queue.Items[0].Id != 42 {
-		t.Errorf("ListQueuedExpenses: %v, %+v", err, queue)
-	}
-	rejected, err := c.ListRejectedExpenses(0, 10)
-	if err != nil || len(rejected.Items) != 1 || rejected.Items[0].Reason != "unreadable" {
-		t.Errorf("ListRejectedExpenses: %v, %+v", err, rejected)
-	}
-}
-
-func TestDeleteExpense(t *testing.T) {
-	c := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "DELETE" || r.URL.Path != "/proxy/accounting/expenses/42" {
-			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
-		}
-	}))
-
-	if err := c.DeleteExpense(42); err != nil {
-		t.Errorf("DeleteExpense: %v", err)
-	}
-}
-
 func TestListEFactura(t *testing.T) {
 	c := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/proxy/accounting/e-invoice/list-expenses" {
@@ -227,8 +178,6 @@ func TestGetCompanyInfoNullData(t *testing.T) {
 	}
 }
 
-// Server strings are sanitized at the doJSON choke point so terminal
-// escape sequences from the API can never reach the terminal
 func TestResponseStringSanitization(t *testing.T) {
 	c := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(`{"Items":[{"SerialCode":"INV\u001b]0;pwned\u0007-1","ClientName":"ACME\u001b[2J","Total":10,"Currency":{"ShortName":"RON"}}]}`))
@@ -361,24 +310,20 @@ func TestUploadDocument(t *testing.T) {
 }
 
 func TestCookieSaveLoadRoundtrip(t *testing.T) {
-	// getCookiePath builds from the home dir, so isolate it
 	t.Setenv("HOME", t.TempDir())
 
 	c := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
 
-	// LoadCookies with no file is not an error
 	loaded, err := c.LoadCookies()
 	if err != nil || loaded {
 		t.Errorf("LoadCookies on empty = (%v, %v), want (false, nil)", loaded, err)
 	}
 
-	// SaveCookies needs the config dir to exist
 	home, _ := os.UserHomeDir()
 	if err := os.MkdirAll(filepath.Join(home, ".config", "solo-cli"), 0755); err != nil {
 		t.Fatal(err)
 	}
 
-	// Write a cookie file directly: one valid solo_auth and one expired cookie
 	cookies := []SavedCookie{
 		{Name: "solo_auth", Value: "tok", Path: "/", Expires: time.Now().Add(24 * time.Hour)},
 		{Name: "stale", Value: "x", Path: "/", Expires: time.Now().Add(-time.Hour)},
@@ -394,7 +339,6 @@ func TestCookieSaveLoadRoundtrip(t *testing.T) {
 		t.Fatalf("LoadCookies = (%v, %v), want (true, nil)", loaded, err)
 	}
 
-	// Roundtrip back to disk and verify permissions
 	if err := c.SaveCookies(); err != nil {
 		t.Fatalf("SaveCookies: %v", err)
 	}

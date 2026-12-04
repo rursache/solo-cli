@@ -5,17 +5,15 @@ import (
 	"io"
 	"math"
 	"os"
+	"strconv"
 	"time"
 
 	"solo-cli/client"
 	"solo-cli/taxes"
 )
 
-// estimateTolerance ignores rounding noise when comparing SOLO with the local calculator
 const estimateTolerance = 1.0
 
-// printSOLOEstimate appends SOLO's own estimate to the taxes output. A
-// failing call only warns, the local breakdown above is still valid
 func printSOLOEstimate(c *client.Client, year int, local *taxes.TaxBreakdown) {
 	if year == 0 {
 		year = time.Now().Year()
@@ -28,8 +26,6 @@ func printSOLOEstimate(c *client.Client, year int, local *taxes.TaxBreakdown) {
 	writeSOLOEstimate(os.Stdout, year, est, local)
 }
 
-// writeSOLOEstimate prints SOLO's figures and marks the lines that differ
-// from the local calculator
 func writeSOLOEstimate(w io.Writer, year int, est *client.TaxEstimate, local *taxes.TaxBreakdown) {
 	fmt.Fprintln(w)
 	fmt.Fprintf(w, "SOLO Estimate (%d)\n", year)
@@ -63,5 +59,17 @@ func writeSOLOEstimate(w io.Writer, year int, est *client.TaxEstimate, local *ta
 		fmt.Fprintln(w, "Differs from the local breakdown, check taxes.json and the revenues and expenses SOLO counts")
 	} else {
 		fmt.Fprintln(w, "Matches the local breakdown")
+	}
+	writeEstimateExtras(w, est)
+}
+
+func writeEstimateExtras(w io.Writer, est *client.TaxEstimate) {
+	if a := est.NetProfitAllowance; a != nil && a.Allowance > 0 {
+		fmt.Fprintf(w, "Protocol limit (%s%% of profit): %s, used %s, left %s\n", strconv.FormatFloat(a.Percentage, 'f', -1, 64),
+			taxes.FormatRON(a.Allowance), taxes.FormatRON(a.Used), taxes.FormatRON(a.Remaining))
+	}
+	if t := est.TaxSaving; t != nil && (t.Total != 0 || t.MarginalPerThousand != 0) {
+		fmt.Fprintf(w, "Saved by expenses:    %s (CASS %s, income tax %s)\n", taxes.FormatRON(t.Total), taxes.FormatRON(t.HealthTax), taxes.FormatRON(t.IncomeTax))
+		fmt.Fprintf(w, "Each extra 1000 RON of deductible expenses saves %s\n", taxes.FormatRON(t.MarginalPerThousand))
 	}
 }

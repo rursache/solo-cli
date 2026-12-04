@@ -1,128 +1,211 @@
 package client
 
-import "fmt"
+import (
+	"errors"
+	"fmt"
+	"strings"
+)
 
-// Expense represents a single expense item
 type Expense struct {
-	UniqueCode         string              `json:"UniqueCode"`
-	DocumentCode       *string             `json:"DocumentCode"`
-	DocumentMimeType   *string             `json:"DocumentMimeType"`
-	SupplierName       string              `json:"SupplierName"`
-	PurchaseDate       string              `json:"PurchaseDate"`
-	Category           string              `json:"Category"`
-	PrimaryCategory    string              `json:"PrimaryCategory"`
-	CategoryCount      int                 `json:"CategoryCount"`
-	Total              float64             `json:"Total"`
-	Deductibility      string              `json:"Deductibility"`
-	Currency           Currency            `json:"Currency"`
-	ExpenseLocalAmount *ExpenseLocalAmount `json:"ExpenseLocalAmount"`
+	UniqueCode               string               `json:"UniqueCode"`
+	DocumentCode             *string              `json:"DocumentCode"`
+	DocumentMimeType         *string              `json:"DocumentMimeType"`
+	FindocsDocumentCode      string               `json:"FindocsDocumentCode"`
+	SupplierName             string               `json:"SupplierName"`
+	PurchaseDate             string               `json:"PurchaseDate"`
+	Category                 string               `json:"Category"`
+	PrimaryCategory          string               `json:"PrimaryCategory"`
+	CategoryCount            int                  `json:"CategoryCount"`
+	PrimaryCategoryCode      string               `json:"PrimaryCategoryCode"`
+	PrimaryCategoryGroupCode string               `json:"PrimaryCategoryGroupCode"`
+	PrimaryCategoryGroupName string               `json:"PrimaryCategoryGroupName"`
+	TransactionSourceCode    string               `json:"TransactionSourceCode"`
+	TransactionSourceName    string               `json:"TransactionSourceName"`
+	Total                    float64              `json:"Total"`
+	Deductibility            string               `json:"Deductibility"`
+	DeductionReason          *string              `json:"DeductionReason"`
+	IsLimited                bool                 `json:"IsLimited"`
+	DeductibilityKind        string               `json:"DeductibilityKind"`
+	DeductiblePercentage     *float64             `json:"DeductiblePercentage"`
+	DeductibleLocalTotal     float64              `json:"DeductibleLocalTotal"`
+	Currency                 Currency             `json:"Currency"`
+	ExpenseLocalAmount       *ExpenseLocalAmount  `json:"ExpenseLocalAmount"`
+	Amortization             *ExpenseAmortization `json:"Amortization"`
 }
 
-// ExpenseLocalAmount represents expense amount in local currency
 type ExpenseLocalAmount struct {
 	Total    float64  `json:"Total"`
 	Currency Currency `json:"Currency"`
 }
 
-// ExpenseListResponse represents response from expense list endpoint
+type ExpenseAmortization struct {
+	Months           int     `json:"Months"`
+	MonthlyTotal     float64 `json:"MonthlyTotal"`
+	FirstDeductionOn string  `json:"FirstDeductionOn"`
+	LastDeductionOn  string  `json:"LastDeductionOn"`
+}
+
 type ExpenseListResponse struct {
 	Items        []Expense `json:"Items"`
 	TotalResults *int      `json:"TotalResults"`
 }
 
-// ExpenseCounts represents the expenses summary response, which holds
-// document counts, not monetary totals
-type ExpenseCounts struct {
-	RegisteredExpenses int `json:"RegisteredExpenses"`
-	QueuedExpenses     int `json:"QueuedExpenses"`
-	RejectedExpenses   int `json:"RejectedExpenses"`
+func (e Expense) DocumentRef() string {
+	if e.FindocsDocumentCode != "" {
+		return e.FindocsDocumentCode
+	}
+	if e.DocumentCode != nil {
+		return *e.DocumentCode
+	}
+	return ""
 }
 
-// QueuedExpense represents a document in the expense queue
-type QueuedExpense struct {
-	Id                 int    `json:"Id"`
-	DocumentCode       string `json:"DocumentCode"`
-	DocumentName       string `json:"DocumentName"`
-	DocumentMimeType   string `json:"DocumentMimeType"`
-	CreatedOn          string `json:"CreatedOn"`
-	DaysPassed         int    `json:"DaysPassed"`
-	ProcessingDeadline string `json:"ProcessingDeadline"`
-	IsOverdue          bool   `json:"IsOverdue"`
+func (e Expense) DeductibilityShort() string {
+	switch {
+	case e.Amortization != nil && e.Amortization.Months > 0:
+		return fmt.Sprintf("Amortization %d months", e.Amortization.Months)
+	case e.DeductibilityKind == "Amortization":
+		return "Amortization"
+	case e.DeductiblePercentage != nil && e.DeductibilityKind != "":
+		return fmt.Sprintf("%s %s%%", e.DeductibilityKind, trimFloat(*e.DeductiblePercentage))
+	case e.DeductiblePercentage != nil:
+		return trimFloat(*e.DeductiblePercentage) + "%"
+	case e.DeductibilityKind != "":
+		return e.DeductibilityKind
+	}
+	return e.Deductibility
 }
 
-// QueuedExpenseResponse represents response from queued expenses endpoint
-type QueuedExpenseResponse struct {
-	Items        []QueuedExpense `json:"Items"`
-	TotalResults *int            `json:"TotalResults"`
+func trimFloat(f float64) string {
+	s := fmt.Sprintf("%.2f", f)
+	s = strings.TrimRight(s, "0")
+	return strings.TrimSuffix(s, ".")
 }
 
-// RejectedExpense represents an expense that was rejected
-type RejectedExpense struct {
-	Id               int    `json:"Id"`
-	DocumentCode     string `json:"DocumentCode"`
-	DocumentName     string `json:"DocumentName"`
-	DocumentMimeType string `json:"DocumentMimeType"`
-	Reason           string `json:"Reason"`
-	AllowResubmit    bool   `json:"AllowResubmit"`
-	CreatedOn        string `json:"CreatedOn"`
-	RejectedOn       string `json:"RejectedOn"`
-	DaysPassed       int    `json:"DaysPassed"`
+var ExpenseDeductibilities = []string{"Full", "Partial", "None", "Amortization"}
+
+type ExpenseFilter struct {
+	FiscalYears          []int
+	Deductibilities      []string
+	CategoryGroupIds     []int
+	TransactionSourceIds []int
 }
 
-// RejectedExpenseResponse represents response from rejected expenses endpoint
-type RejectedExpenseResponse struct {
-	Items        []RejectedExpense `json:"Items"`
-	TotalResults *int              `json:"TotalResults"`
+type expenseListRequest struct {
+	SearchText           string   `json:"SearchText"`
+	StartIndex           int      `json:"StartIndex"`
+	MaxResults           int      `json:"MaxResults"`
+	SortBy               string   `json:"SortBy"`
+	SortAsc              bool     `json:"SortAsc"`
+	Deductibilities      []string `json:"Deductibilities"`
+	CategoryGroupIds     []int    `json:"CategoryGroupIds"`
+	TransactionSourceIds []int    `json:"TransactionSourceIds"`
+	FiscalYears          []int    `json:"FiscalYears"`
 }
 
-// ListExpenses fetches the list of expenses, optionally filtered by a
-// server-side search query
-func (c *Client) ListExpenses(startIndex, maxResults int, search string) (*ExpenseListResponse, error) {
+func orEmpty[T any](s []T) []T {
+	if s == nil {
+		return []T{}
+	}
+	return s
+}
+
+func newExpenseListRequest(startIndex, maxResults int, search string, f ExpenseFilter) expenseListRequest {
+	return expenseListRequest{
+		SearchText:           search,
+		StartIndex:           startIndex,
+		MaxResults:           maxResults,
+		SortAsc:              true,
+		Deductibilities:      orEmpty(f.Deductibilities),
+		CategoryGroupIds:     orEmpty(f.CategoryGroupIds),
+		TransactionSourceIds: orEmpty(f.TransactionSourceIds),
+		FiscalYears:          orEmpty(f.FiscalYears),
+	}
+}
+
+type ExpenseFilterOption struct {
+	Id   int    `json:"Id"`
+	Code string `json:"Code"`
+	Name string `json:"Name"`
+}
+
+type ExpenseFilterOptions struct {
+	CategoryGroups       []ExpenseFilterOption `json:"CategoryGroups"`
+	Sources              []ExpenseFilterOption `json:"Sources"`
+	HasAmortizedExpenses bool                  `json:"HasAmortizedExpenses"`
+}
+
+type ExpenseDeductibilityCategory struct {
+	Code      string  `json:"Code"`
+	Name      string  `json:"Name"`
+	Gross     float64 `json:"Gross"`
+	Reason    *string `json:"Reason"`
+	IsLimited bool    `json:"IsLimited"`
+}
+
+type ExpenseDeductibilityRate struct {
+	Percentage float64                        `json:"Percentage"`
+	Gross      float64                        `json:"Gross"`
+	Deductible float64                        `json:"Deductible"`
+	Categories []ExpenseDeductibilityCategory `json:"Categories"`
+}
+
+type ExpenseDeductibility struct {
+	Rates []ExpenseDeductibilityRate `json:"Rates"`
+}
+
+func (c *Client) ListExpenses(startIndex, maxResults int, search string, filter ExpenseFilter) (*ExpenseListResponse, error) {
 	var result ExpenseListResponse
-	if err := c.doJSON("POST", "/proxy/accounting/expenses/list", "/expenses", newListRequest(startIndex, maxResults, search), &result); err != nil {
+	if err := c.doJSON("POST", "/proxy/accounting/expenses/processed", "/expenses", newExpenseListRequest(startIndex, maxResults, search, filter), &result); err != nil {
 		return nil, fmt.Errorf("failed to list expenses: %w", err)
 	}
 	return &result, nil
 }
 
-// GetExpenseCounts fetches expense document counts for a given year
-func (c *Client) GetExpenseCounts(year int) (*ExpenseCounts, error) {
-	path := "/proxy/accounting/expenses/summary"
-	if year > 0 {
-		path = fmt.Sprintf("%s?year=%d", path, year)
-	}
-
-	var result ExpenseCounts
-	if err := c.doJSON("GET", path, "/", nil, &result); err != nil {
-		return nil, fmt.Errorf("failed to get expense counts: %w", err)
+func (c *Client) GetExpenseFilterOptions() (*ExpenseFilterOptions, error) {
+	var result ExpenseFilterOptions
+	if err := c.doJSON("GET", "/proxy/accounting/expenses/filter-options", "/expenses", nil, &result); err != nil {
+		return nil, fmt.Errorf("failed to get expense filters: %w", err)
 	}
 	return &result, nil
 }
 
-// ListQueuedExpenses fetches documents pending processing, optionally
-// filtered by a server-side search query
-func (c *Client) ListQueuedExpenses(startIndex, maxResults int, search string) (*QueuedExpenseResponse, error) {
-	var result QueuedExpenseResponse
-	if err := c.doJSON("POST", "/proxy/accounting/expenses/queued", "/expenses", newListRequest(startIndex, maxResults, search), &result); err != nil {
-		return nil, fmt.Errorf("failed to list queued expenses: %w", err)
+func (c *Client) GetExpenseDeductibility(uniqueCode string) (*ExpenseDeductibility, error) {
+	code, err := pathCode(uniqueCode)
+	if err != nil {
+		return nil, err
+	}
+	var result ExpenseDeductibility
+	if err := c.doJSON("GET", "/proxy/accounting/expenses/"+code+"/deductibility", "/expenses", nil, &result); err != nil {
+		return nil, fmt.Errorf("failed to get expense deductibility: %w", err)
 	}
 	return &result, nil
 }
 
-// ListRejectedExpenses fetches expenses that were rejected
-func (c *Client) ListRejectedExpenses(startIndex, maxResults int) (*RejectedExpenseResponse, error) {
-	var result RejectedExpenseResponse
-	if err := c.doJSON("POST", "/proxy/accounting/expenses/rejected", "/expenses", newListRequest(startIndex, maxResults, ""), &result); err != nil {
-		return nil, fmt.Errorf("failed to list rejected expenses: %w", err)
+func (c *Client) FindExpenseByCode(pageSize int, uniqueCode string) (*Expense, error) {
+	uniqueCode = strings.TrimSpace(uniqueCode)
+	if uniqueCode == "" {
+		return nil, errors.New("missing expense code")
 	}
-	return &result, nil
-}
-
-// DeleteExpense deletes an expense by ID
-func (c *Client) DeleteExpense(id int) error {
-	path := fmt.Sprintf("/proxy/accounting/expenses/%d", id)
-	if err := c.doJSON("DELETE", path, "/expenses", nil, nil); err != nil {
-		return fmt.Errorf("failed to delete expense: %w", err)
+	var found *Expense
+	_, err := fetchAll(pageSize, func(start, max int) ([]Expense, *int, error) {
+		resp, err := c.ListExpenses(start, max, "", ExpenseFilter{})
+		if err != nil {
+			return nil, nil, err
+		}
+		for i := range resp.Items {
+			if strings.EqualFold(resp.Items[i].UniqueCode, uniqueCode) {
+				found = &resp.Items[i]
+				return nil, nil, nil
+			}
+		}
+		return resp.Items, resp.TotalResults, nil
+	})
+	if found != nil {
+		return found, nil
 	}
-	return nil
+	if err != nil && !errors.Is(err, ErrListTruncated) {
+		return nil, err
+	}
+	return nil, fmt.Errorf("no expense with code %s, see solo-cli expenses (last column)", uniqueCode)
 }

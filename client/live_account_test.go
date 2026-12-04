@@ -9,9 +9,6 @@ import (
 	"time"
 )
 
-// Read-only live checks for documents, reports and account info. Downloads
-// are GETs, nothing here creates, changes or sends anything
-
 func liveCompany(t *testing.T) (*Client, string) {
 	t.Helper()
 	c := liveClient(t)
@@ -75,19 +72,23 @@ func TestLiveDocumentDownloads(t *testing.T) {
 		t.Error("unknown document code must fail")
 	}
 
-	expenses, err := c.ListExpenses(0, 20, "")
+	expenses, err := c.ListExpenses(0, 20, "", ExpenseFilter{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, e := range expenses.Items {
-		if e.DocumentCode == nil || *e.DocumentCode == "" {
+		if e.FindocsDocumentCode == "" {
 			continue
 		}
-		f, err := c.DownloadFinancialDocument(*e.DocumentCode)
+		info, err := c.GetProcessingDocumentFile(e.FindocsDocumentCode)
 		if err != nil {
-			t.Fatalf("DownloadFinancialDocument: %v", err)
+			t.Fatalf("GetProcessingDocumentFile: %v", err)
 		}
-		t.Logf("expense document: %s, .%s", f.ContentType, f.Extension())
+		f, err := c.DownloadProcessingDocument(e.FindocsDocumentCode, false)
+		if err != nil {
+			t.Fatalf("DownloadProcessingDocument: %v", err)
+		}
+		t.Logf("expense document %s: %s, .%s", info.FileName, f.ContentType, f.Extension())
 		break
 	}
 }

@@ -4,7 +4,7 @@ Usage:
   solo-cli [options] [command] [args]
 
 Overview:
-  summary [year]        Account summary, active alerts follow on stderr
+  summary [year]        Account summary with expense document counts, active alerts follow on stderr
   taxes [year]          Local tax breakdown with thresholds plus SOLO's own estimate (alias: tax)
   declaration [year]    Declaratia Unica status, default last year (alias: du)
   alerts                Active account alerts (VAT threshold, CAEN update, procura) (alias: alert)
@@ -38,13 +38,19 @@ e-Factura:
                         Change the sending preferences, connecting the SPV happens on the web
 
 Expenses:
-  expenses              List expenses, last column is the document code if any (aliases: expense, exp)
-  expenses rejected     List rejected expense documents with the ID queue delete takes
-  expenses download <code> [-o path] [-f]
-                        Save an expense, queued or rejected document (alias: dl)
-  queue                 List the expense queue (alias: q)
-  queue delete <id> [-y]
-                        Delete a queued or rejected expense document (aliases: del, rm)
+  expenses [filters]    List expenses with deductibility, last column is the expense code (aliases: expense, exp)
+                        Filters: --year YYYY, --deductibility full|partial|none|amortization,
+                        --category <code|id|name>, --source <upload|efactura|subscription>, --search <text>
+                        Repeat a filter or separate values with commas to match any of them
+  expenses show <code>  Show an expense with its deductibility breakdown and amortization (alias: info)
+  expenses filters      List the category groups and sources the filters accept
+  expenses rejected     List rejected expense documents with the reason and the code queue delete takes
+  expenses download <code> [--original] [-o path] [-f]
+                        Save the document of an expense (exp_ code) or a queued, rejected or
+                        registered document (findoc_ code), --original saves the e-Factura XML (alias: dl)
+  queue                 List expense documents still being processed, e-Factura included (alias: q)
+  queue delete <code> [-y]
+                        Delete a queued or rejected uploaded document, e-Factura ones cannot be deleted (aliases: del, rm)
   upload [-r] <file>    Upload an expense document, -r (--revenue) for a revenue one (alias: up)
 
 Documents:
@@ -90,7 +96,8 @@ Examples:
   solo-cli summary 2025               # Show 2025 summary
   solo-cli upload invoice.pdf         # Upload expense document
   solo-cli upload -r invoice.pdf      # Upload revenue document
-  solo-cli queue delete 123 -y        # Delete a queued expense document
+  solo-cli queue delete findoc_x -y   # Delete a queued expense document
+  solo-cli expenses --year 2026 --deductibility partial
   solo-cli invoice paid <code> -y     # Mark an invoice paid today
   solo-cli invoice download <code>    # Save the invoice PDF
   solo-cli efactura status INV-001    # e-Factura status of an issued invoice
@@ -105,7 +112,7 @@ Examples:
 - Data output goes to **stdout** in tab-separated format suitable for piping to `grep`, `awk`, `cut`, etc
 - Status and progress messages (login, uploading, downloading, errors, warnings) go to **stderr** so they do not pollute piped output
 - `expenses` and `revenues` print a warning to stderr listing any rejected documents before printing the list to stdout
-- Some lists gained a new **last** column (invoice code on `revenues`, document code on `expenses`, `queue` and the revenue document lists). Existing columns keep their positions, so `cut -f1-4` style scripts keep working
+- Some lists gained a new **last** column (invoice code on `revenues`, document code on the revenue document lists). Existing columns keep their positions, so `cut -f1-4` style scripts keep working. The expense lists (`expenses`, `queue`, `expenses rejected`) were reshaped in December 2026 when SOLO.ro moved them to new endpoints, see their sections
 - Downloads write a file and print only its path on stdout
 
 ### Safety of mutating commands
@@ -115,7 +122,7 @@ These commands change data on SOLO.ro or at ANAF: `queue delete`, `revenues dele
 - Every one except `upload` confirms first: on a terminal it asks `[y/N]` on stderr, without a terminal it refuses with `... needs confirmation, pass --yes (-y) to run it without a terminal` unless `--yes` / `-y` is given
 - Only pass `-y` after the user explicitly asked for that exact action. Prefer showing the item first (`invoice <code>`, `efactura status <invoice>`, `queue`) and confirming with the user
 - `efactura send` submits the invoice to ANAF and cannot be undone. `invoice delete` permanently removes the newest invoice
-- The delete commands only accept ids that the queue or rejected lists show, so a typo cannot delete a processed document
+- The delete commands only accept ids or codes that the queue or rejected lists show, so a typo cannot delete a processed document. `queue delete` refuses e-Factura documents, SOLO.ro does not let them be deleted
 
 ### Download flags
 
@@ -222,9 +229,12 @@ CASS:                 X,XXX.XX RON
 Income Tax:           X,XXX.XX RON
 Total Taxes:          X,XXX.XX RON
 Matches the local breakdown
+Protocol limit (2% of profit): X,XXX.XX RON, used X,XXX.XX RON, left X,XXX.XX RON
+Saved by expenses:    X,XXX.XX RON (CASS X,XXX.XX RON, income tax X,XXX.XX RON)
+Each extra 1000 RON of deductible expenses saves XXX.XX RON
 ```
 
-A line that differs from the local calculator by 1 RON or more gets `(local X RON, diff +N.NN)` appended and the last line becomes `Differs from the local breakdown, check taxes.json and the revenues and expenses SOLO counts`. `SOLO has no estimate for this year` is printed when SOLO has no figures. If the estimate call fails a warning goes to stderr and the exit code stays 0
+The last three lines come from SOLO.ro and are left out when it sends no allowance or saving. The protocol limit is the 2% of accounting profit that meals and gifts for clients may deduct, `Saved by expenses` is the tax your deductible expenses already saved this year and the last line is the marginal saving of another 1000 RON of deductible expenses. A line that differs from the local calculator by 1 RON or more gets `(local X RON, diff +N.NN)` appended and the last line becomes `Differs from the local breakdown, check taxes.json and the revenues and expenses SOLO counts`. `SOLO has no estimate for this year` is printed when SOLO has no figures. If the estimate call fails a warning goes to stderr and the exit code stays 0
 
 ### declaration command
 
@@ -258,7 +268,7 @@ The `of which other income`, discount and `Last Completed` lines only appear whe
 
 Tab-separated, one line per active alert: kind (`vat`, `caen` or `procura`), title, message, web page to open. With no active alert stdout stays empty and `No alerts` goes to stderr. Each of the three status calls is best effort, a failing one prints `Warning: ...` on stderr and only all three failing exits 1
 
-`summary` loads the same alerts after its data and prints each active one on stderr as `Alert: <title>` followed by indented message and URL lines, so its stdout is unchanged
+`summary` loads the same alerts after its data and prints each active one on stderr as `Alert: <title>` followed by indented message and URL lines. Its stdout ends with `Expense documents processing: N (U uploaded, E e-Factura)` and `Rejected expense documents: R to resolve, I informational`, each left out when SOLO.ro does not answer
 
 ### revenues command
 
@@ -315,21 +325,38 @@ solo-cli efactura settings set --delay 0 -y # Change preferences (--delay 0|2, -
 ### expenses command
 
 ```bash
-solo-cli expenses                       # List expenses
-solo-cli expenses rejected              # List rejected expense documents
-solo-cli expenses download <code>       # Save the original document (alias: dl)
+solo-cli expenses                                   # Every registered expense
+solo-cli expenses --year 2026                       # Purchases of one fiscal year
+solo-cli expenses --deductibility partial,none      # full, partial, none or amortization
+solo-cli expenses --category protocol               # Category group code, id or name (see expenses filters)
+solo-cli expenses --source efactura                 # upload, efactura or subscription (or a source code, id or name)
+solo-cli expenses --search emag                     # SOLO.ro's own text search
+solo-cli expenses filters                           # category, source and deductibility values the filters take
+solo-cli expenses show <exp_code>                   # Details, deductibility breakdown and amortization (alias: info)
+solo-cli expenses rejected                          # Rejected expense documents
+solo-cli expenses download <code> [--original]      # Save the document (alias: dl)
 ```
 
-Columns: amount and currency, category, supplier name and, when SOLO.ro has one, the document code as a fourth column. Rejected expenses are listed as a stderr warning first, each with `(ID: n, document CODE)`. `expenses rejected` columns: document name, reason, `(ID: n)`, document code when set. `expenses download` takes a document code from `expenses`, `queue` or the rejected warning and saves `<code>.<ext>` by default
+Filters can be repeated or comma separated, values of one filter match any of them and different filters all apply. A category or source name may be a unique part of the name, without diacritics
+
+`expenses` columns: amount and currency, category, supplier, document code (`findoc_...`, empty when there is none), purchase date (YYYY-MM-DD), deductibility (`Full 100%`, `Partial 50%`, `None 0%`, `Mixed`, `Amortization 36 months`), deductible amount in RON and the expense code (`exp_...`). Amortized expenses show 0.00 as deductible amount, they are deducted monthly instead. Rejected expense documents are listed as a stderr warning first: `name - reason: explanation (upload again|not counted for taxes, ID: findoc_...)`
+
+`expenses show` prints `Key: value` lines: Expense, Supplier, Date, Category, Category group, Source, Total, Local total, Deductibility, Deductible, Reason (why it is limited or not deductible), Limited (protocol items), Amortization (months, monthly amount, first and last deduction), Document, then one `Rate N%: gross X RON, deductible Y RON` line per deductibility rate with its categories indented below
+
+`expenses filters` columns: kind (`category`, `source`, `deductibility`), id, code, name
+
+`expenses rejected` columns: document name, reason and explanation, document code (what `queue delete` takes), `upload again` (needs a new upload, it is not linked to the rejected one) or `not counted for taxes` (informational), supplier, total, upload date
+
+`expenses download` takes an expense code (`exp_...`), a document code (`findoc_...`) from `expenses`, `queue` or `expenses rejected`, or an older `doc_...` code. It saves the file under its original name, `--original` saves the e-Factura XML when the document came from e-Factura (otherwise SOLO.ro sends the normal file)
 
 ### queue command
 
 ```bash
-solo-cli queue                  # List pending expense documents (alias: q)
-solo-cli queue delete <id> -y   # Delete a queued or rejected expense document (aliases: del, rm)
+solo-cli queue                          # Expense documents still being processed, e-Factura included (alias: q)
+solo-cli queue delete <findoc_code> -y  # Delete a queued or rejected uploaded document (aliases: del, rm)
 ```
 
-Columns: document name, days pending, OVERDUE or blank, `(ID: n)` and the document code when set. `queue delete` only accepts ids shown by `queue` or `expenses rejected` (also in the rejected warning of `expenses`) and prints `Document deleted`
+Columns: document name (the code when SOLO.ro has no file name), days waiting, OVERDUE or blank, document code, source (`upload` or `e-Factura`), supplier, total and currency (once SOLO.ro has read them), estimated ready date. `queue delete` only accepts codes shown by `queue` or `expenses rejected`, refuses e-Factura documents and prints `Document deleted`. Numeric ids from older versions are refused with a hint
 
 ### upload command
 

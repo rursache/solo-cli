@@ -99,7 +99,7 @@ Usage:
   solo-cli [options] [command] [args]
 
 Overview:
-  summary [year]        Account summary, active alerts follow on stderr
+  summary [year]        Account summary with expense document counts, active alerts follow on stderr
   taxes [year]          Local tax breakdown with thresholds plus SOLO's own estimate (alias: tax)
   declaration [year]    Declaratia Unica status, default last year (alias: du)
   alerts                Active account alerts (VAT threshold, CAEN update, procura) (alias: alert)
@@ -133,13 +133,19 @@ e-Factura:
                         Change the sending preferences, connecting the SPV happens on the web
 
 Expenses:
-  expenses              List expenses, last column is the document code if any (aliases: expense, exp)
-  expenses rejected     List rejected expense documents with the ID queue delete takes
-  expenses download <code> [-o path] [-f]
-                        Save an expense, queued or rejected document (alias: dl)
-  queue                 List the expense queue (alias: q)
-  queue delete <id> [-y]
-                        Delete a queued or rejected expense document (aliases: del, rm)
+  expenses [filters]    List expenses with deductibility, last column is the expense code (aliases: expense, exp)
+                        Filters: --year YYYY, --deductibility full|partial|none|amortization,
+                        --category <code|id|name>, --source <upload|efactura|subscription>, --search <text>
+                        Repeat a filter or separate values with commas to match any of them
+  expenses show <code>  Show an expense with its deductibility breakdown and amortization (alias: info)
+  expenses filters      List the category groups and sources the filters accept
+  expenses rejected     List rejected expense documents with the reason and the code queue delete takes
+  expenses download <code> [--original] [-o path] [-f]
+                        Save the document of an expense (exp_ code) or a queued, rejected or
+                        registered document (findoc_ code), --original saves the e-Factura XML (alias: dl)
+  queue                 List expense documents still being processed, e-Factura included (alias: q)
+  queue delete <code> [-y]
+                        Delete a queued or rejected uploaded document, e-Factura ones cannot be deleted (aliases: del, rm)
   upload [-r] <file>    Upload an expense document, -r (--revenue) for a revenue one (alias: up)
 
 Documents:
@@ -185,7 +191,8 @@ Examples:
   solo-cli summary 2025               # Show 2025 summary
   solo-cli upload invoice.pdf         # Upload expense document
   solo-cli upload -r invoice.pdf      # Upload revenue document
-  solo-cli queue delete 123 -y        # Delete a queued expense document
+  solo-cli queue delete findoc_x -y   # Delete a queued expense document
+  solo-cli expenses --year 2026 --deductibility partial
   solo-cli invoice paid <code> -y     # Mark an invoice paid today
   solo-cli invoice download <code>    # Save the invoice PDF
   solo-cli efactura status INV-001    # e-Factura status of an issued invoice

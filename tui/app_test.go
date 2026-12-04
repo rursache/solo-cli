@@ -12,8 +12,6 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
-// Render every tab of the demo model at a fixed terminal size and check that
-// table rows fill the width without ever exceeding it
 func TestTabsRenderWithinWidth(t *testing.T) {
 	const width, height = 120, 40
 
@@ -37,7 +35,6 @@ func TestTabsRenderWithinWidth(t *testing.T) {
 	}
 }
 
-// Fill columns must stretch rows to the full available width
 func TestTableRowsFillWidth(t *testing.T) {
 	const width = 100
 
@@ -49,8 +46,6 @@ func TestTableRowsFillWidth(t *testing.T) {
 		m.activeTab = tab
 		t.Run(tab.String(), func(t *testing.T) {
 			view := m.View()
-			// The selected row is padded to the fill width, so at least one
-			// line must reach width-1
 			maxW := 0
 			for _, line := range strings.Split(view, "\n") {
 				if w := lipgloss.Width(line); w > maxW {
@@ -64,19 +59,12 @@ func TestTableRowsFillWidth(t *testing.T) {
 	}
 }
 
-// The list viewport must grow and shrink with the terminal height and the
-// rendered view must never exceed it
 func TestViewportAdaptsToHeight(t *testing.T) {
-	// 28 is the practical minimum: the Dashboard's fixed content (company
-	// header with address and CAEN codes + summary box) needs ~26 rows
-	// before padding
 	for _, height := range []int{28, 35, 50} {
 		m := NewDemoModel()
 		updated, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: height})
 		m = updated.(Model)
 
-		// bodyHeight (height - 6) minus the list chrome (combined
-		// search/showing line and table header)
 		want := height - 10
 		if want < 3 {
 			want = 3
@@ -92,7 +80,6 @@ func TestViewportAdaptsToHeight(t *testing.T) {
 			if len(lines) > height {
 				t.Errorf("height %d, tab %s: view has %d lines, must fit %d", height, tab, len(lines), height)
 			}
-			// Help must be pinned to the very last row
 			if last := lines[len(lines)-1]; !strings.Contains(last, "quit") {
 				t.Errorf("height %d, tab %s: last line is not the help bar: %q", height, tab, last)
 			}
@@ -103,7 +90,6 @@ func TestViewportAdaptsToHeight(t *testing.T) {
 	}
 }
 
-// The Expenses tab gives up rows to the rejected warning block
 func TestExpensesViewportShrinksForRejected(t *testing.T) {
 	m := NewDemoModel()
 	updated, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
@@ -119,8 +105,6 @@ func TestExpensesViewportShrinksForRejected(t *testing.T) {
 	}
 }
 
-// When the Taxes content is taller than the screen, the scroll viewport must
-// use all available rows: no dead gap between the scroll hint and the help bar
 func TestTaxesViewportUsesFullHeight(t *testing.T) {
 	const height = 24
 
@@ -139,7 +123,6 @@ func TestTaxesViewportUsesFullHeight(t *testing.T) {
 	if hintIdx == -1 {
 		t.Fatal("taxes content not scrollable at height 24, cannot verify gap")
 	}
-	// Expected tail: hint, padding row, help margin row, help text
 	if gap := len(lines) - 1 - hintIdx; gap > 3 {
 		t.Errorf("%d rows between scroll hint and help bar, want at most 3 (dead space)", gap)
 	}
@@ -149,11 +132,9 @@ func keyMsg(s string) tea.KeyMsg {
 	return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(s)}
 }
 
-// The [ and ] keys switch the displayed year on Dashboard and Taxes,
-// bounded by the current fiscal year, and trigger a summary refetch
 func TestYearSwitcher(t *testing.T) {
 	m := NewDemoModel()
-	m.demoMode = false // demo mode has no API to refetch from
+	m.demoMode = false
 	m.year, m.maxYear = 2026, 2026
 	m.activeTab = TabDashboard
 
@@ -172,14 +153,12 @@ func TestYearSwitcher(t *testing.T) {
 		t.Errorf("year after ] = %d, want 2026", m.year)
 	}
 
-	// Cannot go past the current fiscal year
 	updated, cmd = m.Update(keyMsg("]"))
 	m = updated.(Model)
 	if m.year != 2026 || cmd != nil {
 		t.Errorf("year went past maxYear: %d (cmd %v)", m.year, cmd)
 	}
 
-	// Ignored on list tabs
 	m.activeTab = TabRevenues
 	updated, cmd = m.Update(keyMsg("["))
 	m = updated.(Model)
@@ -187,7 +166,6 @@ func TestYearSwitcher(t *testing.T) {
 		t.Errorf("year switch must be ignored on list tabs: %d", m.year)
 	}
 
-	// Ignored in demo mode
 	m.activeTab = TabDashboard
 	m.demoMode = true
 	updated, _ = m.Update(keyMsg("["))
@@ -197,7 +175,6 @@ func TestYearSwitcher(t *testing.T) {
 	}
 }
 
-// Clicking a year in the dashboard summary box switches to it
 func TestClickableYears(t *testing.T) {
 	m := NewDemoModel()
 	m.demoMode = false
@@ -207,7 +184,6 @@ func TestClickableYears(t *testing.T) {
 	m.year, m.maxYear = 2026, 2026
 	m.summary.Year = 2026
 
-	// The year row must offer the current and previous years
 	view := m.View()
 	for _, yr := range []string{"2026", "2025", "2024", "2023"} {
 		if !strings.Contains(view, yr) {
@@ -215,7 +191,6 @@ func TestClickableYears(t *testing.T) {
 		}
 	}
 
-	// Locate 2024 in the rendered view the same way clickYear does
 	lines := strings.Split(view, "\n")
 	clickX, clickY := -1, -1
 	for i, line := range lines {
@@ -240,7 +215,6 @@ func TestClickableYears(t *testing.T) {
 		t.Fatal("year click must refetch the summary")
 	}
 
-	// Clicking the already selected year does nothing
 	m.summary.Year = 2024
 	updated, cmd = m.Update(tea.MouseMsg{X: clickX, Y: clickY, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
 	m = updated.(Model)
@@ -249,8 +223,6 @@ func TestClickableYears(t *testing.T) {
 	}
 }
 
-// The complete [ key flow: first summary establishes the year, the key
-// switches it and the refetched summary lands
 func TestYearSwitcherFullFlow(t *testing.T) {
 	m := NewDemoModel()
 	m.demoMode = false
@@ -266,7 +238,6 @@ func TestYearSwitcherFullFlow(t *testing.T) {
 		t.Fatalf("[ after first summary: year %d, cmd %v", m.year, cmd)
 	}
 
-	// The refetched summary for a year without data renders zeros
 	updated, _ = m.Update(summaryMsg(&client.Summary{Year: 2025}))
 	m = updated.(Model)
 	updated, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
@@ -292,7 +263,6 @@ func stripANSI(s string) string {
 	return string(out)
 }
 
-// The first summary establishes maxYear and later summaries track the year
 func TestSummarySetsYearBounds(t *testing.T) {
 	m := NewDemoModel()
 	m.summary = nil
@@ -304,7 +274,6 @@ func TestSummarySetsYearBounds(t *testing.T) {
 		t.Fatalf("after first summary: year %d maxYear %d, want 2026/2026", m.year, m.maxYear)
 	}
 
-	// A response for the selected year lands (the user switched to 2024)
 	m.year = 2024
 	updated, _ = m.Update(summaryMsg(&client.Summary{Year: 2024, TotalRevenues: 500}))
 	m = updated.(Model)
@@ -312,8 +281,6 @@ func TestSummarySetsYearBounds(t *testing.T) {
 		t.Errorf("after year switch: year %d maxYear %d, want 2024/2026", m.year, m.maxYear)
 	}
 
-	// A stale response for a year no longer selected is dropped: rapid
-	// [ [ presses must not let the slower older fetch win
 	updated, _ = m.Update(summaryMsg(&client.Summary{Year: 2025, TotalRevenues: 777}))
 	m = updated.(Model)
 	if m.summary.Year != 2024 {
@@ -321,8 +288,6 @@ func TestSummarySetsYearBounds(t *testing.T) {
 	}
 }
 
-// Space in the search input must insert exactly one space (KeySpace events
-// carry the space in Runes already)
 func TestSearchSpaceKey(t *testing.T) {
 	m := NewDemoModel()
 	m.demoMode = false
@@ -342,20 +307,14 @@ func TestSearchSpaceKey(t *testing.T) {
 	}
 }
 
-// Scrolling near the end of the loaded items must trigger a next-page
-// fetch when the server reports more, and the page must append
 func TestListPaging(t *testing.T) {
 	m := NewDemoModel()
 	m.demoMode = false
 	m.activeTab = TabRevenues
-	// No rejected warning block, it would shrink the viewport
 	m.rejectedRevenues = nil
-	// Height 18 -> viewport 8, so the prefetch threshold for 20 loaded
-	// items sits at cursor 12
 	updated, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 18})
 	m = updated.(Model)
 
-	// 20 loaded items, server says 50 exist
 	total := 50
 	m.revenues.Items = m.revenues.Items[:1]
 	for len(m.revenues.Items) < 20 {
@@ -363,8 +322,6 @@ func TestListPaging(t *testing.T) {
 	}
 	m.revenues.TotalResults = &total
 
-	// The combined line must show the real total right aligned alongside
-	// the search bar
 	view := m.View()
 	if !strings.Contains(view, "of 50") {
 		t.Error("status line does not show the server-reported total")
@@ -379,14 +336,12 @@ func TestListPaging(t *testing.T) {
 		}
 	}
 
-	// Scroll down: no fetch while far from the end
 	updated, cmd := m.Update(keyMsg("j"))
 	m = updated.(Model)
 	if cmd != nil {
 		t.Fatal("fetch triggered too early")
 	}
 
-	// Jump close to the end: within one viewport of item 20
 	m.cursor = 11
 	updated, cmd = m.Update(keyMsg("j"))
 	m = updated.(Model)
@@ -397,7 +352,6 @@ func TestListPaging(t *testing.T) {
 		t.Fatal("fetchingMore not set")
 	}
 
-	// No duplicate fetch while one is in flight
 	updated, cmd = m.Update(keyMsg("k"))
 	m = updated.(Model)
 	updated, cmd = m.Update(keyMsg("j"))
@@ -406,7 +360,6 @@ func TestListPaging(t *testing.T) {
 		t.Error("duplicate page fetch while one is in flight")
 	}
 
-	// A stale page (fetched for a previous list generation) is dropped
 	page := &client.RevenueListResponse{
 		Items:        []client.Revenue{{SerialCode: "STALE", ClientName: "Old Search"}},
 		TotalResults: &total,
@@ -417,7 +370,6 @@ func TestListPaging(t *testing.T) {
 		t.Errorf("stale page was appended: %d items", len(m.revenues.Items))
 	}
 
-	// The current-generation page appends
 	page = &client.RevenueListResponse{
 		Items:        []client.Revenue{{SerialCode: "PAGE-2", ClientName: "Second Page"}},
 		TotalResults: &total,
@@ -434,7 +386,6 @@ func TestListPaging(t *testing.T) {
 		t.Errorf("page items not appended at the end: %+v", m.revenues.Items[20])
 	}
 
-	// Switching tabs invalidates in-flight pages and unblocks paging
 	m.fetchingMore = true
 	gen := m.listGen
 	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyTab})
@@ -447,14 +398,11 @@ func TestListPaging(t *testing.T) {
 	}
 }
 
-// The / search captures typing (q must not quit), filters live with a
-// debounce, applies on enter and clears on esc
 func TestSearchFlow(t *testing.T) {
 	m := NewDemoModel()
 	m.demoMode = false
 	m.activeTab = TabRevenues
 
-	// The search bar is always visible, even when idle
 	updated, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	m = updated.(Model)
 	if view := m.View(); !strings.Contains(view, "Search: ") {
@@ -467,7 +415,6 @@ func TestSearchFlow(t *testing.T) {
 		t.Fatal("/ must enter search mode")
 	}
 
-	// Typing accumulates (hotkey letters included) and schedules a debounce
 	for _, ch := range []string{"a", "q", "h"} {
 		updated, cmd := m.Update(keyMsg(ch))
 		m = updated.(Model)
@@ -491,14 +438,12 @@ func TestSearchFlow(t *testing.T) {
 		t.Error("search input not rendered")
 	}
 
-	// A stale debounce tick (typed again since) must not apply
 	updated, cmd := m.Update(searchDebounceMsg{seq: m.searchSeq - 1})
 	m = updated.(Model)
 	if m.searchQuery != "" || cmd != nil {
 		t.Fatalf("stale debounce applied: query %q", m.searchQuery)
 	}
 
-	// The latest tick applies the filter live, still in input mode
 	updated, cmd = m.Update(searchDebounceMsg{seq: m.searchSeq})
 	m = updated.(Model)
 	if m.searchQuery != "aq" || !m.searching {
@@ -508,7 +453,6 @@ func TestSearchFlow(t *testing.T) {
 		t.Fatal("live apply must refetch the active list")
 	}
 
-	// Enter leaves input mode keeping the filter
 	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	m = updated.(Model)
 	if m.searching || m.searchQuery != "aq" {
@@ -518,14 +462,12 @@ func TestSearchFlow(t *testing.T) {
 		t.Error("applied filter not shown in the search bar")
 	}
 
-	// Esc clears the applied filter and refetches
 	updated, cmd = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
 	m = updated.(Model)
 	if m.searchQuery != "" || cmd == nil {
 		t.Errorf("esc must clear the filter and refetch (query %q)", m.searchQuery)
 	}
 
-	// Switching tabs clears any applied search
 	updated, _ = m.Update(keyMsg("/"))
 	m = updated.(Model)
 	updated, _ = m.Update(keyMsg("x"))
@@ -539,9 +481,6 @@ func TestSearchFlow(t *testing.T) {
 	}
 }
 
-// The tabs row hosts a clickable quit button on the right edge. It must
-// NOT be on the top row: terminals with overlay titlebars (iTerm2 minimal
-// theme, Ghostty) swallow clicks there
 func TestQuitButton(t *testing.T) {
 	m := NewDemoModel()
 	updated, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
@@ -555,7 +494,6 @@ func TestQuitButton(t *testing.T) {
 		t.Fatal("quit button not on the tabs row")
 	}
 
-	// Clicking its zone on the tabs row quits
 	_, cmd := m.Update(tea.MouseMsg{X: 95, Y: tabsRowY, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
 	if cmd == nil {
 		t.Fatal("clicking the quit button must return a command")
@@ -564,7 +502,6 @@ func TestQuitButton(t *testing.T) {
 		t.Error("quit button click must produce tea.QuitMsg")
 	}
 
-	// Clicking a tab on the same row must still switch tabs, not quit
 	updated, cmd = m.Update(tea.MouseMsg{X: 16, Y: tabsRowY, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
 	m = updated.(Model)
 	if cmd != nil {
@@ -575,7 +512,6 @@ func TestQuitButton(t *testing.T) {
 	}
 }
 
-// Clicking the search bar focuses it, prefilled with the applied filter
 func TestSearchBarClick(t *testing.T) {
 	m := NewDemoModel()
 	m.demoMode = false
@@ -594,7 +530,6 @@ func TestSearchBarClick(t *testing.T) {
 	}
 }
 
-// The dashboard must surface the company address, CAEN codes and net income
 func TestDashboardShowsCompanyDetails(t *testing.T) {
 	m := NewDemoModel()
 	updated, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
@@ -616,8 +551,6 @@ func TestDashboardShowsCompanyDetails(t *testing.T) {
 	}
 }
 
-// Enter opens the detail modal for the selected row, navigation browses
-// items while open, esc and clicks close it
 func TestDetailModal(t *testing.T) {
 	m := NewDemoModel()
 	updated, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
@@ -639,13 +572,11 @@ func TestDetailModal(t *testing.T) {
 		t.Error("modal missing field labels")
 	}
 
-	// The modal must still fit the terminal exactly with the pinned help
 	lines := strings.Split(view, "\n")
 	if len(lines) != 30 {
 		t.Errorf("modal view has %d lines, want 30", len(lines))
 	}
 
-	// j browses to the next item while open
 	updated, _ = m.Update(keyMsg("j"))
 	m = updated.(Model)
 	if !m.detailOpen {
@@ -655,14 +586,12 @@ func TestDetailModal(t *testing.T) {
 		t.Error("modal did not follow the cursor")
 	}
 
-	// Esc closes
 	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
 	m = updated.(Model)
 	if m.detailOpen {
 		t.Fatal("esc must close the modal")
 	}
 
-	// A click closes it too
 	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	m = updated.(Model)
 	updated, _ = m.Update(tea.MouseMsg{X: 50, Y: 15, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
@@ -671,7 +600,6 @@ func TestDetailModal(t *testing.T) {
 		t.Error("click must close the modal")
 	}
 
-	// Enter on a non-list tab does nothing
 	m.activeTab = TabDashboard
 	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	m = updated.(Model)
@@ -680,14 +608,12 @@ func TestDetailModal(t *testing.T) {
 	}
 }
 
-// The Chart tab aggregates invoices of the displayed year by month in RON
 func TestChartTab(t *testing.T) {
 	m := NewDemoModel()
 	updated, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	m = updated.(Model)
 	m.activeTab = TabChart
 
-	// Demo data: all invoices in January/February of the current year
 	view := m.View()
 	if !strings.Contains(view, "Monthly Revenues") {
 		t.Fatal("chart title missing")
@@ -704,14 +630,13 @@ func TestChartTab(t *testing.T) {
 		t.Error("total line missing")
 	}
 
-	// Aggregation math: foreign currency uses the local RON amount
 	year := m.summary.Year
 	m.revenues.Items = m.revenues.Items[:0]
 	local := client.LocalAmount{Total: 5000}
 	m.revenues.Items = append(m.revenues.Items,
 		client.Revenue{IssueDate: fmt.Sprintf("%d-03-10T00:00:00+02:00", year), Total: 1000, InvoiceLocalAmount: &local},
 		client.Revenue{IssueDate: fmt.Sprintf("%d-03-20", year), Total: 200},
-		client.Revenue{IssueDate: fmt.Sprintf("%d-03-20", year-1), Total: 99999}, // other year, excluded
+		client.Revenue{IssueDate: fmt.Sprintf("%d-03-20", year-1), Total: 99999},
 	)
 	months := m.monthlyRevenues(year)
 	if months[2] != 5200 {
@@ -723,17 +648,14 @@ func TestChartTab(t *testing.T) {
 		}
 	}
 
-	// A year with no invoices renders the empty notice, not a broken chart
 	m.year = year - 5
 	if view := m.View(); !strings.Contains(view, fmt.Sprintf("No invoices issued in %d", year-5)) {
 		t.Error("empty year notice missing")
 	}
 }
 
-// The CAEN principal line marquees on the dashboard when it overflows
 func TestDashboardCAENMarquees(t *testing.T) {
 	m := NewDemoModel()
-	// Narrow enough that the demo principal name (70+ chars) overflows
 	updated, _ := m.Update(tea.WindowSizeMsg{Width: 50, Height: 40})
 	m = updated.(Model)
 	m.activeTab = TabDashboard
@@ -748,15 +670,11 @@ func TestDashboardCAENMarquees(t *testing.T) {
 	if strings.Contains(after, "CAEN principal: 6201") {
 		t.Error("principal value did not slide after the marquee hold")
 	}
-	// The label must stay static while the value scrolls
 	if !strings.Contains(after, "CAEN principal: ") {
 		t.Error("the CAEN principal label must not scroll away")
 	}
 }
 
-// Regression: with enough items to completely fill the viewport, the view
-// must still fit the terminal exactly. The demo lists are short, so this
-// inflates them past any viewport size
 func TestFullViewportStaysWithinHeight(t *testing.T) {
 	const height = 30
 
@@ -797,7 +715,6 @@ func TestMouseNavigation(t *testing.T) {
 	updated, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	m = updated.(Model)
 
-	// Click on the Expenses tab label in the tab bar
 	x := 0
 	for _, tab := range tabOrder {
 		w := lipgloss.Width(InactiveTabStyle.Render(tab.String()))
@@ -815,7 +732,6 @@ func TestMouseNavigation(t *testing.T) {
 		t.Fatalf("activeTab = %s, want Expenses after tab click", m.activeTab)
 	}
 
-	// Click on the third visible row (expenses demo has a rejected block)
 	rowStart := listRowsStartY
 	if m.rejected != nil && len(m.rejected.Items) > 0 {
 		rowStart += len(m.rejected.Items) + 2
@@ -826,14 +742,12 @@ func TestMouseNavigation(t *testing.T) {
 		t.Errorf("cursor = %d, want 2 after row click", m.cursor)
 	}
 
-	// Click far below the list must not move the cursor
 	updated, _ = m.Update(tea.MouseMsg{X: 5, Y: 39, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
 	m = updated.(Model)
 	if m.cursor != 2 {
 		t.Errorf("cursor = %d, want unchanged 2 after dead-space click", m.cursor)
 	}
 
-	// Wheel scrolls the cursor
 	updated, _ = m.Update(tea.MouseMsg{Button: tea.MouseButtonWheelDown})
 	m = updated.(Model)
 	if m.cursor != 3 {
@@ -847,28 +761,23 @@ func TestMouseNavigation(t *testing.T) {
 }
 
 func TestMarquee(t *testing.T) {
-	// Fits: plain padding, no animation regardless of offset
 	if got := marquee("abc", 5, 99); got != "abc  " {
 		t.Errorf("fitting string = %q, want padded", got)
 	}
 
-	long := "abcdefghij" // 10 runes, window 6, gap 3 -> cycle 13
-	// During the hold the window stays at the start
+	long := "abcdefghij"
 	if got := marquee(long, 6, 0); got != "abcdef" {
 		t.Errorf("offset 0 = %q, want %q", got, "abcdef")
 	}
 	if got := marquee(long, 6, marqueeHoldTicks); got != "abcdef" {
 		t.Errorf("offset at hold end = %q, want still %q", got, "abcdef")
 	}
-	// One tick past the hold slides one rune
 	if got := marquee(long, 6, marqueeHoldTicks+1); got != "bcdefg" {
 		t.Errorf("first slide = %q, want %q", got, "bcdefg")
 	}
-	// Window wraps around through the gap back to the start
 	if got := marquee(long, 6, marqueeHoldTicks+13); got != "abcdef" {
 		t.Errorf("full cycle = %q, want %q", got, "abcdef")
 	}
-	// Output width is stable at every offset
 	for off := 0; off < 30; off++ {
 		if w := len([]rune(marquee(long, 6, off))); w != 6 {
 			t.Fatalf("offset %d: width %d, want 6", off, w)
@@ -883,14 +792,11 @@ func TestPadTruncate(t *testing.T) {
 	if got := padTruncate("abcdefghij", 6); got != "abc..." {
 		t.Errorf("truncate: %q", got)
 	}
-	// Diacritics must count as one cell each, not bytes
 	if got := padTruncate("PLĂMĂDEALĂ", 12); lipgloss.Width(got) != 12 {
 		t.Errorf("diacritics width = %d, want 12 (%q)", lipgloss.Width(got), got)
 	}
 }
 
-// Demo mode has no client: r must not refetch and a queue delete must
-// remove the document locally instead of calling the API
 func TestDemoRefreshAndDeleteDoNotPanic(t *testing.T) {
 	m := NewDemoModel()
 	updated, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
@@ -915,8 +821,8 @@ func TestDemoRefreshAndDeleteDoNotPanic(t *testing.T) {
 		t.Fatalf("queue has %d items after delete, want %d", len(m.queue.Items), before-1)
 	}
 	for _, q := range m.queue.Items {
-		if q.Id == last.Id {
-			t.Fatalf("deleted document %d still in the queue", last.Id)
+		if q.DocumentUniqueCode == last.DocumentUniqueCode {
+			t.Fatalf("deleted document %s still in the queue", last.DocumentUniqueCode)
 		}
 	}
 	if *m.queue.TotalResults != before-1 {
@@ -928,13 +834,11 @@ func TestDemoRefreshAndDeleteDoNotPanic(t *testing.T) {
 	if m.loading {
 		t.Error("loading must clear after a demo delete")
 	}
-	if view := m.View(); strings.Contains(view, last.DocumentName) {
+	if view := m.View(); strings.Contains(view, last.Name()) {
 		t.Error("deleted document still rendered")
 	}
 }
 
-// deleteQueued deletes the selected queue document and feeds the result
-// back into Update, like the Bubble Tea runtime would
 func deleteQueued(t *testing.T, m Model) Model {
 	t.Helper()
 	updated, cmd := m.Update(keyMsg("d"))
@@ -955,8 +859,6 @@ func deleteQueued(t *testing.T, m Model) Model {
 	return m
 }
 
-// d asks on the help row before deleting a queue document, y confirms and
-// any other key or a click cancels. Backspace never deletes
 func TestQueueDeleteConfirmation(t *testing.T) {
 	const height = 30
 	m := NewDemoModel()
@@ -982,12 +884,11 @@ func TestQueueDeleteConfirmation(t *testing.T) {
 	if len(lines) != height {
 		t.Errorf("view has %d lines while confirming, want %d", len(lines), height)
 	}
-	want := "Delete " + target.DocumentName + "? y/n"
+	want := "Delete " + target.Name() + "? y/n"
 	if last := stripANSI(lines[len(lines)-1]); last != want {
 		t.Errorf("help row = %q, want %q", last, want)
 	}
 
-	// Any other key cancels, including q which must not quit here
 	for _, k := range []tea.KeyMsg{keyMsg("n"), keyMsg("q"), {Type: tea.KeyEsc}, keyMsg("d")} {
 		if m.confirmDelete == nil {
 			updated, _ = m.Update(keyMsg("d"))
@@ -1006,7 +907,6 @@ func TestQueueDeleteConfirmation(t *testing.T) {
 		t.Error("prompt still shown after cancel")
 	}
 
-	// A click cancels too
 	updated, _ = m.Update(keyMsg("d"))
 	m = updated.(Model)
 	updated, _ = m.Update(tea.MouseMsg{X: 5, Y: listRowsStartY, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
@@ -1015,18 +915,16 @@ func TestQueueDeleteConfirmation(t *testing.T) {
 		t.Errorf("click must only cancel the prompt (confirm %v, cursor %d)", m.confirmDelete, m.cursor)
 	}
 
-	// The prompt names the document it was opened for and y deletes it
 	m = deleteQueued(t, m)
 	if len(m.queue.Items) != before-1 {
 		t.Fatalf("queue has %d items after y, want %d", len(m.queue.Items), before-1)
 	}
 	for _, q := range m.queue.Items {
-		if q.Id == target.Id {
-			t.Errorf("confirmed document %d not deleted", target.Id)
+		if q.DocumentUniqueCode == target.DocumentUniqueCode {
+			t.Errorf("confirmed document %s not deleted", target.DocumentUniqueCode)
 		}
 	}
 
-	// The prompt is truncated to stay on one line in narrow terminals
 	updated, _ = m.Update(tea.WindowSizeMsg{Width: 30, Height: height})
 	m = updated.(Model)
 	updated, _ = m.Update(keyMsg("d"))
@@ -1037,8 +935,6 @@ func TestQueueDeleteConfirmation(t *testing.T) {
 	}
 }
 
-// The Revenues tab warns about rejected revenue documents like Expenses
-// does, and the viewport and click math account for the block on both
 func TestRejectedWarningBlocks(t *testing.T) {
 	const height = 30
 	m := NewDemoModel()
@@ -1051,7 +947,7 @@ func TestRejectedWarningBlocks(t *testing.T) {
 		count   int
 	}{
 		{TabRevenues, "rejected revenue document(s)", len(m.rejectedRevenues.Items)},
-		{TabExpenses, "rejected expense(s)", len(m.rejected.Items)},
+		{TabExpenses, "rejected expense document(s)", len(m.rejected.Items)},
 	} {
 		t.Run(tc.tab.String(), func(t *testing.T) {
 			m := m
@@ -1074,7 +970,6 @@ func TestRejectedWarningBlocks(t *testing.T) {
 			if !strings.Contains(lines[searchBarRowY+shift], "Search:") {
 				t.Errorf("search bar not shifted by the block: %q", lines[searchBarRowY+shift])
 			}
-			// Table rows start right below the shifted header
 			start := listRowsStartY + shift
 			updated, _ := m.Update(tea.MouseMsg{X: 5, Y: start + 2, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
 			if got := updated.(Model).cursor; got != 2 {
@@ -1087,7 +982,6 @@ func TestRejectedWarningBlocks(t *testing.T) {
 		})
 	}
 
-	// Without rejected documents the revenues layout is unshifted
 	m.activeTab = TabRevenues
 	m.rejectedRevenues = &client.RejectedRevenueResponse{}
 	if m.listChromeShift() != 0 || m.tabViewportSize() != m.viewportSize {
@@ -1097,7 +991,6 @@ func TestRejectedWarningBlocks(t *testing.T) {
 		t.Error("warning shown without rejected documents")
 	}
 
-	// A long rejected list is capped so the table keeps its rows
 	m.rejectedRevenues = &client.RejectedRevenueResponse{}
 	for i := 0; i < 10; i++ {
 		m.rejectedRevenues.Items = append(m.rejectedRevenues.Items, client.RejectedRevenue{Id: i, DocumentName: fmt.Sprintf("doc_%d.pdf", i), Reason: "Ilizibil"})
@@ -1118,8 +1011,6 @@ func TestRejectedWarningBlocks(t *testing.T) {
 	}
 }
 
-// The dashboard shows the Declaratia Unica status of the last fiscal year
-// and the active alerts next to the summary box, without growing the view
 func TestDashboardNotices(t *testing.T) {
 	declYear := fmt.Sprintf("Declaratia Unica %d", time.Now().Year()-1)
 	for _, size := range []struct{ w, h int }{{120, 40}, {100, 28}} {
@@ -1142,7 +1033,6 @@ func TestDashboardNotices(t *testing.T) {
 				t.Errorf("%dx%d: line exceeds width (%d): %q", size.w, size.h, w, stripANSI(line))
 			}
 		}
-		// Side by side: the panel heading shares the year row
 		for _, line := range lines {
 			plain := stripANSI(line)
 			if strings.Contains(plain, "Year:") && !strings.Contains(plain, declYear) {
@@ -1152,8 +1042,6 @@ func TestDashboardNotices(t *testing.T) {
 	}
 }
 
-// Narrow terminals stack the notices under the summary box, and drop them
-// when that would push the view past the terminal height
 func TestDashboardNoticesNarrow(t *testing.T) {
 	m := NewDemoModel()
 	updated, _ := m.Update(tea.WindowSizeMsg{Width: 50, Height: 40})
@@ -1183,8 +1071,6 @@ func TestDashboardNoticesNarrow(t *testing.T) {
 	}
 }
 
-// Failed or empty alert and declaration fetches hide the panel instead of
-// erroring the TUI, and new results replace the old ones
 func TestDashboardNoticesBestEffort(t *testing.T) {
 	m := NewDemoModel()
 	updated, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
@@ -1202,7 +1088,6 @@ func TestDashboardNoticesBestEffort(t *testing.T) {
 		t.Error("notices panel shown without alerts or declaration")
 	}
 
-	// Only alerts: no declaration lines, no leading blank separator
 	critical := (&client.PowerOfAttorneyStatus{Status: "Pending", RejectionReasonCode: "BadId"}).Alert()
 	updated, _ = m.Update(alertsMsg([]client.Alert{*critical}))
 	m = updated.(Model)
@@ -1210,7 +1095,6 @@ func TestDashboardNoticesBestEffort(t *testing.T) {
 		t.Errorf("alerts only panel = %q", stripANSI(got))
 	}
 
-	// A declaration without a status is hidden like a failed fetch
 	updated, _ = m.Update(declarationMsg(&client.TaxDeclarationDashboard{FiscalYear: 2025}))
 	m = updated.(Model)
 	if strings.Contains(m.View(), "Declaratia") {
@@ -1224,8 +1108,6 @@ func TestDashboardNoticesBestEffort(t *testing.T) {
 	}
 }
 
-// The Taxes tab ends with SOLO's own estimate for the displayed year and
-// flags lines that differ from the local breakdown
 func TestTaxesSOLOEstimate(t *testing.T) {
 	m := NewDemoModel()
 	updated, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 24})
@@ -1239,7 +1121,6 @@ func TestTaxesSOLOEstimate(t *testing.T) {
 		}
 	}
 
-	// The scroll bound covers the estimate: scrolling to the end shows it
 	for i := 0; i < m.taxesLines; i++ {
 		updated, _ = m.Update(keyMsg("j"))
 		m = updated.(Model)
@@ -1252,7 +1133,6 @@ func TestTaxesSOLOEstimate(t *testing.T) {
 		t.Error("estimate box not reachable by scrolling")
 	}
 
-	// A different SOLO figure is flagged with the local value
 	other := 1234.0
 	m.taxEstimate.IncomeTax = &other
 	content = stripANSI(m.renderTaxes())
@@ -1260,13 +1140,11 @@ func TestTaxesSOLOEstimate(t *testing.T) {
 		t.Errorf("differing line not flagged:\n%s", content)
 	}
 
-	// No figures at all says so instead of rendering zeros
 	m.taxEstimate = &client.TaxEstimate{FiscalYear: m.summary.Year}
 	if content = stripANSI(m.renderTaxes()); !strings.Contains(content, "SOLO has no estimate for this year") {
 		t.Error("empty estimate notice missing")
 	}
 
-	// A failed fetch or an estimate for another year hides the box
 	m.taxEstimate = nil
 	if strings.Contains(m.renderTaxes(), "SOLO estimate") {
 		t.Error("box shown without an estimate")
@@ -1278,8 +1156,6 @@ func TestTaxesSOLOEstimate(t *testing.T) {
 	}
 }
 
-// Year switches refetch the estimate with the summary and a slow estimate
-// for a year no longer displayed is dropped, like summaryMsg
 func TestTaxEstimateYearFlow(t *testing.T) {
 	m := NewDemoModel()
 	m.demoMode = false
@@ -1287,7 +1163,6 @@ func TestTaxEstimateYearFlow(t *testing.T) {
 	m.year, m.maxYear, m.estimateYear = 0, 0, 0
 	m.taxEstimate = nil
 
-	// The first summary resolves the year and requests its estimate
 	updated, cmd := m.Update(summaryMsg(&client.Summary{Year: 2026, TotalRevenues: 1000}))
 	m = updated.(Model)
 	if cmd == nil || m.estimateYear != 2026 {
@@ -1300,27 +1175,23 @@ func TestTaxEstimateYearFlow(t *testing.T) {
 		t.Fatal("estimate for the displayed year not stored")
 	}
 
-	// A summary for the same year does not refetch it
 	updated, cmd = m.Update(summaryMsg(&client.Summary{Year: 2026, TotalRevenues: 1000}))
 	m = updated.(Model)
 	if cmd != nil {
 		t.Error("summary for an already estimated year must not refetch the estimate")
 	}
 
-	// [ switches the year and requests both again, hiding the old estimate
 	updated, cmd = m.Update(keyMsg("["))
 	m = updated.(Model)
 	if cmd == nil || m.year != 2025 || m.estimateYear != 2025 || m.taxEstimate != nil {
 		t.Fatalf("[ must refetch the estimate (year %d, estimateYear %d, estimate %v)", m.year, m.estimateYear, m.taxEstimate)
 	}
-	// The refetched summary does not request a duplicate
 	updated, cmd = m.Update(summaryMsg(&client.Summary{Year: 2025}))
 	m = updated.(Model)
 	if cmd != nil {
 		t.Error("summary after a year switch requested a duplicate estimate")
 	}
 
-	// A slow response for the previous year is dropped
 	updated, _ = m.Update(taxEstimateMsg{2026, est2026})
 	m = updated.(Model)
 	if m.taxEstimate != nil {
@@ -1330,7 +1201,6 @@ func TestTaxEstimateYearFlow(t *testing.T) {
 		t.Error("stale estimate rendered")
 	}
 
-	// A failed fetch for the displayed year keeps the box hidden, no error
 	updated, _ = m.Update(taxEstimateMsg{year: 2025})
 	m = updated.(Model)
 	if m.err != nil || m.taxEstimate != nil {
@@ -1343,7 +1213,6 @@ func TestTaxEstimateYearFlow(t *testing.T) {
 		t.Error("estimate for the displayed year not shown")
 	}
 
-	// Refresh refetches it with the summary
 	updated, _ = m.Update(keyMsg("r"))
 	m = updated.(Model)
 	updated, cmd = m.Update(summaryMsg(&client.Summary{Year: 2025}))
@@ -1353,13 +1222,11 @@ func TestTaxEstimateYearFlow(t *testing.T) {
 	}
 }
 
-// Live revenues and expenses answer TotalResults null and e-Factura the page
-// length, so a full page must keep paging and a short one must end the list
 func TestListPagingWithoutReliableTotal(t *testing.T) {
 	m := NewDemoModel()
 	m.demoMode = false
 	m.pageSize = 20
-	m.rejected = &client.RejectedExpenseResponse{}
+	m.rejected = &client.RejectedDocumentResponse{}
 	updated, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 18})
 	m = updated.(Model)
 
@@ -1410,5 +1277,78 @@ func TestListPagingWithoutReliableTotal(t *testing.T) {
 	m = updated.(Model)
 	if cmd := m.setTab(TabChart); cmd == nil {
 		t.Error("the Chart tab must load the next revenue page when the total is null")
+	}
+}
+
+func TestQueueRefusesEFacturaDelete(t *testing.T) {
+	const height = 30
+	m := NewDemoModel()
+	updated, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: height})
+	m = updated.(Model)
+	m.activeTab = TabQueue
+	m.cursor = -1
+	for i, q := range m.queue.Items {
+		if q.IsEFactura() {
+			m.cursor = i
+			break
+		}
+	}
+	if m.cursor < 0 {
+		t.Fatal("demo queue needs an e-Factura document")
+	}
+	before := len(m.queue.Items)
+
+	updated, cmd := m.Update(keyMsg("d"))
+	m = updated.(Model)
+	if cmd != nil || m.confirmDelete != nil {
+		t.Fatal("d on an e-Factura document must not ask to delete it")
+	}
+	lines := strings.Split(m.View(), "\n")
+	if len(lines) != height || !strings.Contains(stripANSI(lines[len(lines)-1]), "e-Factura documents cannot be deleted") {
+		t.Errorf("help row must explain the refusal: %q", stripANSI(lines[len(lines)-1]))
+	}
+	updated, _ = m.Update(keyMsg("y"))
+	m = updated.(Model)
+	if len(m.queue.Items) != before || m.notice != "" {
+		t.Errorf("y after the notice must not delete (items %d, notice %q)", len(m.queue.Items), m.notice)
+	}
+}
+
+func TestExpenseAndQueueDetails(t *testing.T) {
+	m := NewDemoModel()
+	updated, _ := m.Update(tea.WindowSizeMsg{Width: 140, Height: 40})
+	m = updated.(Model)
+
+	m.activeTab = TabExpenses
+	for i, e := range m.expenses.Items {
+		if e.Amortization != nil {
+			m.cursor = i
+		}
+	}
+	_, fields := m.detailFields()
+	got := map[string]string{}
+	for _, f := range fields {
+		got[f.label] = f.value
+	}
+	if !strings.HasPrefix(got["Amortization"], "36 months") || got["Deductible"] != "0.00 RON" || !strings.HasPrefix(got["Document"], "findoc_") {
+		t.Errorf("expense detail = %v", got)
+	}
+	if view := stripANSI(m.renderExpenses()); !strings.Contains(view, "Deduct") || !strings.Contains(view, "Amort") || !strings.Contains(view, "50%") {
+		t.Errorf("expenses tab misses the deductibility column:\n%s", view)
+	}
+
+	m.activeTab = TabQueue
+	for i, q := range m.queue.Items {
+		if q.IsEFactura() {
+			m.cursor = i
+		}
+	}
+	_, fields = m.detailFields()
+	got = map[string]string{}
+	for _, f := range fields {
+		got[f.label] = f.value
+	}
+	if got["Source"] != "e-Factura" || got["Party"] == "" || got["Total"] == "" || got["Estimated ready"] == "" {
+		t.Errorf("queue detail = %v", got)
 	}
 }

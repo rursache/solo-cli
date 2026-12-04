@@ -11,7 +11,6 @@ import (
 	"solo-cli/taxes"
 )
 
-// parseYearArg reads an optional year argument, 0 meaning current year
 func parseYearArg(args []string) int {
 	if len(args) == 0 {
 		return 0
@@ -37,6 +36,7 @@ func runSummary(c *client.Client, args []string) {
 	if summary.HasTaxes {
 		fmt.Printf("Taxes: %.2f %s\n", summary.Taxes, summary.DisplayCurrency)
 	}
+	printDocumentCounts(c)
 	printSummaryAlerts(c)
 }
 
@@ -49,65 +49,6 @@ func runRevenues(c *client.Client, pageSize int) {
 			paid = "PAID"
 		}
 		fmt.Printf("%s\t%.2f %s\t%s\t%s\t%s\n", r.SerialCode, r.Total, r.Currency.ShortName, paid, r.ClientName, r.UniqueCode)
-	}
-}
-
-func runExpenses(c *client.Client, pageSize int) {
-	// Check for rejected expenses first
-	rejected, err := c.ListAllRejectedExpenses(pageSize)
-	if lookupErr(err) == nil && len(rejected) > 0 {
-		fmt.Fprintf(os.Stderr, "⚠️  %d rejected expense(s):\n", len(rejected))
-		for _, r := range rejected {
-			fmt.Fprintf(os.Stderr, "   • %s - %s%s\n", r.DocumentName, r.Reason, rejectedRef(r.Id, r.DocumentCode))
-		}
-		fmt.Fprintln(os.Stderr)
-	}
-
-	for _, e := range listed(c.ListAllExpenses(pageSize, "")) {
-		fmt.Printf("%.2f %s\t%s\t%s%s\n", e.Total, e.Currency.ShortName, e.Category, e.SupplierName, lastColumn(strOrEmpty(e.DocumentCode)))
-	}
-}
-
-func listRejectedExpenses(c *client.Client, pageSize int) {
-	for _, r := range listed(c.ListAllRejectedExpenses(pageSize)) {
-		fmt.Printf("%s\t%s\t(ID: %d)%s\n", r.DocumentName, r.Reason, r.Id, lastColumn(r.DocumentCode))
-	}
-}
-
-const queueUsage = "Usage: solo-cli queue [delete <id> [-y]]"
-
-// runQueueCmd validates the queue subcommand before signing in
-func runQueueCmd(args []string) {
-	if len(args) == 0 {
-		withPagedClient(runQueue)
-		return
-	}
-	switch args[0] {
-	case "delete", "del", "rm":
-		flags, err := parseCmdFlags(args[1:])
-		if err != nil {
-			exitErr(err)
-		}
-		id, err := parseDocumentID(flags.Args, "solo-cli queue delete <id> [-y]")
-		if err != nil {
-			exitErr(err)
-		}
-		c, cfg := setupClient()
-		if err := deleteExpenseDocument(c, cfg.PageSize, id, flags.Yes); err != nil {
-			exitErr(err)
-		}
-	default:
-		exitErr(fmt.Errorf("unknown queue subcommand %q\n%s", args[0], queueUsage))
-	}
-}
-
-func runQueue(c *client.Client, pageSize int) {
-	for _, q := range listed(c.ListAllQueuedExpenses(pageSize, "")) {
-		overdue := ""
-		if q.IsOverdue {
-			overdue = "OVERDUE"
-		}
-		fmt.Printf("%s\t%d days\t%s\t(ID: %d)%s\n", q.DocumentName, q.DaysPassed, overdue, q.Id, lastColumn(q.DocumentCode))
 	}
 }
 
@@ -220,7 +161,6 @@ func runUpload(c *client.Client, args []string) {
 
 	filePath := files[0]
 
-	// Check if file exists
 	if _, err := os.Stat(filePath); os.IsNotExist(err) {
 		fmt.Fprintf(os.Stderr, "Error: file not found: %s\n", filePath)
 		os.Exit(1)
@@ -238,7 +178,6 @@ func runUpload(c *client.Client, args []string) {
 	fmt.Printf("Document added to %s queue for processing.\n", kind)
 }
 
-// parseDocumentID reads the single numeric id of a delete subcommand
 func parseDocumentID(args []string, usage string) (int, error) {
 	if len(args) != 1 {
 		return 0, fmt.Errorf("missing ID\nUsage: %s", usage)
@@ -248,43 +187,4 @@ func parseDocumentID(args []string, usage string) (int, error) {
 		return 0, fmt.Errorf("invalid ID '%s' (must be a number)", args[0])
 	}
 	return id, nil
-}
-
-// deleteExpenseDocument deletes a queued or rejected expense document. Like
-// the revenue delete, it only accepts ids those two lists show
-func deleteExpenseDocument(c *client.Client, pageSize, id int, yes bool) error {
-	name, err := findExpenseDocument(c, pageSize, id)
-	if err != nil {
-		return err
-	}
-	if err := confirm(fmt.Sprintf("Delete expense document %s (ID %d)?", name, id), yes); err != nil {
-		return err
-	}
-	if err := c.DeleteExpense(id); err != nil {
-		return err
-	}
-	fmt.Println("Document deleted")
-	return nil
-}
-
-func findExpenseDocument(c *client.Client, pageSize, id int) (string, error) {
-	queue, err := c.ListAllQueuedExpenses(pageSize, "")
-	if err := lookupErr(err); err != nil {
-		return "", err
-	}
-	for _, q := range queue {
-		if q.Id == id {
-			return q.DocumentName, nil
-		}
-	}
-	rejected, err := c.ListAllRejectedExpenses(pageSize)
-	if err := lookupErr(err); err != nil {
-		return "", err
-	}
-	for _, r := range rejected {
-		if r.Id == id {
-			return r.DocumentName, nil
-		}
-	}
-	return "", fmt.Errorf("no queued or rejected expense document with ID %d, see solo-cli queue and solo-cli expenses rejected", id)
 }

@@ -55,7 +55,6 @@ func TestTaxEstimateLenientDecode(t *testing.T) {
 	if e.FiscalYear != 2025 || !e.HasTaxableRevenue || e.IncomeTax != nil || e.RetirementTax != nil || e.TaxableRevenue != nil {
 		t.Errorf("lenient decode = %+v", e)
 	}
-	// Without TotalTaxes the total is the sum of the three taxes
 	if !e.HasFigures() || e.Total() != 1000 {
 		t.Errorf("HasFigures %v, Total %v", e.HasFigures(), e.Total())
 	}
@@ -75,5 +74,36 @@ func TestGetTaxEstimateError(t *testing.T) {
 	}))
 	if _, err := c.GetTaxEstimate(2026); err == nil || !strings.Contains(err.Error(), "tax estimate") {
 		t.Errorf("err = %v", err)
+	}
+}
+
+func TestTaxEstimateNewFields(t *testing.T) {
+	var e TaxEstimate
+	err := json.Unmarshal([]byte(`{"FiscalYear":2026,"TotalExpenses":40000.5,"NetProfit":"150000.25","IsTaxationReal":true,"IsTaxationStandard":false,
+		"RetirementBrackets":{"FirstThreshold":48600,"SecondThreshold":97200,"AmountBelowFirst":0,"AmountBetweenThresholds":12150,"AmountAboveSecond":24300},
+		"NetProfitAllowance":{"Percentage":2.0,"Allowance":3000,"Used":"3000","Remaining":0},
+		"TaxSaving":{"HealthTax":0,"IncomeTax":4000,"Total":4000,"MarginalPerThousand":100}}`), &e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e.TotalExpenses == nil || *e.TotalExpenses != 40000.5 || e.NetProfit == nil || *e.NetProfit != 150000.25 || !e.IsTaxationReal || e.IsTaxationStandard {
+		t.Errorf("scalars = %+v", e)
+	}
+	if b := e.RetirementBrackets; b == nil || b.FirstThreshold != 48600 || b.SecondThreshold != 97200 || b.AmountAboveSecond != 24300 {
+		t.Errorf("brackets = %+v", b)
+	}
+	if a := e.NetProfitAllowance; a == nil || a.Percentage != 2 || a.Allowance != 3000 || a.Used != 3000 || a.Remaining != 0 {
+		t.Errorf("allowance = %+v", a)
+	}
+	if s := e.TaxSaving; s == nil || s.IncomeTax != 4000 || s.Total != 4000 || s.MarginalPerThousand != 100 {
+		t.Errorf("saving = %+v", s)
+	}
+
+	var odd TaxEstimate
+	if err := json.Unmarshal([]byte(`{"NetProfitAllowance":"n/a","TaxSaving":null,"RetirementBrackets":[1]}`), &odd); err != nil {
+		t.Fatalf("odd nested values must not fail the estimate: %v", err)
+	}
+	if odd.NetProfitAllowance != nil || odd.TaxSaving != nil || odd.RetirementBrackets != nil {
+		t.Errorf("odd nested values must decode as missing: %+v", odd)
 	}
 }

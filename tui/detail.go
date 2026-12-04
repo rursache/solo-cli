@@ -7,7 +7,6 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
-// dateOnly trims an ISO timestamp to its date part
 func dateOnly(s string) string {
 	if len(s) >= 10 {
 		return s[:10]
@@ -20,8 +19,6 @@ type detailField struct {
 	value string
 }
 
-// detailFields returns the full field list for the selected row of the
-// active list tab, nil when there is nothing to show
 func (m Model) detailFields() (string, []detailField) {
 	i := m.cursor
 	switch m.activeTab {
@@ -66,12 +63,32 @@ func (m Model) detailFields() (string, []detailField) {
 			{"Supplier", e.SupplierName},
 			{"Date", dateOnly(e.PurchaseDate)},
 			{"Category", e.Category},
-			{"Primary category", e.PrimaryCategory},
-			{"Deductibility", e.Deductibility},
-			{"Total", fmt.Sprintf("%.2f %s", e.Total, strings.ToUpper(e.Currency.ShortName))},
 		}
+		if e.PrimaryCategoryGroupName != "" {
+			fields = append(fields, detailField{"Category group", e.PrimaryCategoryGroupName})
+		}
+		if e.TransactionSourceName != "" {
+			fields = append(fields, detailField{"Source", e.TransactionSourceName})
+		}
+		fields = append(fields, detailField{"Total", fmt.Sprintf("%.2f %s", e.Total, strings.ToUpper(e.Currency.ShortName))})
 		if e.ExpenseLocalAmount != nil {
 			fields = append(fields, detailField{"Local total", fmt.Sprintf("%.2f %s", e.ExpenseLocalAmount.Total, strings.ToUpper(e.ExpenseLocalAmount.Currency.ShortName))})
+		}
+		fields = append(fields,
+			detailField{"Deductibility", e.Deductibility},
+			detailField{"Deductible", fmt.Sprintf("%.2f RON", e.DeductibleLocalTotal)},
+		)
+		if e.DeductionReason != nil && *e.DeductionReason != "" {
+			fields = append(fields, detailField{"Reason", *e.DeductionReason})
+		}
+		if e.IsLimited {
+			fields = append(fields, detailField{"Limited", "2% of profit protocol allowance"})
+		}
+		if a := e.Amortization; a != nil {
+			fields = append(fields, detailField{"Amortization", fmt.Sprintf("%d months, %.2f RON per month, %s to %s", a.Months, a.MonthlyTotal, dateOnly(a.FirstDeductionOn), dateOnly(a.LastDeductionOn))})
+		}
+		if ref := e.DocumentRef(); ref != "" {
+			fields = append(fields, detailField{"Document", ref})
 		}
 		return "Expense", fields
 
@@ -94,23 +111,31 @@ func (m Model) detailFields() (string, []detailField) {
 		}
 		q := m.queue.Items[i]
 		overdue := "no"
-		if q.IsOverdue {
+		if q.IsOverdue() {
 			overdue = "YES"
 		}
-		return "Queued document", []detailField{
-			{"Document", q.DocumentName},
-			{"Code", q.DocumentCode},
-			{"Type", q.DocumentMimeType},
-			{"Uploaded", dateOnly(q.CreatedOn)},
-			{"Days in queue", fmt.Sprintf("%d", q.DaysPassed)},
-			{"Deadline", dateOnly(q.ProcessingDeadline)},
-			{"Overdue", overdue},
+		fields := []detailField{
+			{"Document", q.Name()},
+			{"Code", q.DocumentUniqueCode},
+			{"Source", queueSource(q)},
 		}
+		if q.PartyName != nil && *q.PartyName != "" {
+			fields = append(fields, detailField{"Party", *q.PartyName})
+		}
+		if total := queueTotal(q); total != "" {
+			fields = append(fields, detailField{"Total", total})
+		}
+		fields = append(fields,
+			detailField{"Entered", dateOnly(q.EnteredOn)},
+			detailField{"Days waiting", fmt.Sprintf("%d", q.DaysWaiting)},
+			detailField{"Estimated ready", dateOnly(q.EstimatedReadyOn)},
+			detailField{"Overdue", overdue},
+		)
+		return "Queued document", fields
 	}
 	return "", nil
 }
 
-// renderDetail shows the selected row as a centered modal box
 func (m Model) renderDetail() string {
 	title, fields := m.detailFields()
 	if fields == nil {
@@ -129,7 +154,11 @@ func (m Model) renderDetail() string {
 	b.WriteString("\n\n")
 	for _, f := range fields {
 		b.WriteString(SummaryLabelStyle.Render(fmt.Sprintf("%-*s ", labelWidth+1, f.label+":")))
-		b.WriteString(SummaryValueStyle.Render(f.value))
+		value := f.value
+		if avail := m.width - labelWidth - 10; m.width > 0 && avail >= 10 {
+			value = truncate(value, avail)
+		}
+		b.WriteString(SummaryValueStyle.Render(value))
 		b.WriteString("\n")
 	}
 	b.WriteString("\n")
