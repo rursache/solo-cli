@@ -1,4 +1,4 @@
-## [Unreleased]
+## [1.9.1]
 
 ### Fixed
 - **Document downloads**: SOLO.ro removed the old document download route, so `invoice download --original` and `expenses download <doc_ code>` failed with a 404. They now download through the document's `findoc_` code: an uploaded invoice uses the code SOLO.ro returns with the invoice, a `doc_` code is matched to its expense or revenue document first and only codes SOLO.ro has no `findoc_` for still try the old route, with a hint to use the `findoc_` code if that fails
