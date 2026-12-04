@@ -108,7 +108,7 @@ Revenues and invoices:
   revenues              List invoices, last column is the invoice code (aliases: revenue, rev)
   revenues queue        List revenue documents still being processed (aliases: queued, q)
   revenues rejected     List rejected revenue documents
-  revenues delete <id> [-y]
+  revenues delete <id or findoc_ code> [-y]
                         Delete a queued or rejected revenue document (aliases: del, rm)
   invoice <code>        Show an invoice with its lines (alias: inv)
   invoice paid <code> [YYYY-MM-DD] [-y]

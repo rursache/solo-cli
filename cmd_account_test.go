@@ -112,6 +112,11 @@ func newAccountMock(t *testing.T) (*mockAPI, *[]string) {
 		fmt.Fprint(w, "%PDF-1.4 "+filepath.Base(r.URL.Path))
 	})
 	mux.HandleFunc("/api/financial-documents/download/", func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/doc_gone") {
+			w.Header().Set("Content-Type", "text/html")
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
 		w.Header().Set("Content-Type", "image/jpeg")
 		w.Write([]byte{0xFF, 0xD8, 0xFF, 0xE0})
 	})
@@ -362,8 +367,14 @@ func TestDocumentDownloads(t *testing.T) {
 		}
 	}
 
-	if out, errOut, code := e.runIn(t, api, dir, "expenses", "download", "doc_exp1"); code != 0 || out != "doc_exp1.jpg\n" {
-		t.Errorf("expenses download: %d %q %q", code, out, errOut)
+	if out, errOut, code := e.runIn(t, api, dir, "expenses", "download", "doc_exp1", "-o", "by-doc.pdf"); code != 0 || out != "by-doc.pdf\n" || readIn(t, dir, "by-doc.pdf") != "%PDF-1.4 findoc_exp1" {
+		t.Errorf("a doc_ code of a registered expense must download through its findoc: %d %q %q", code, out, errOut)
+	}
+	if out, errOut, code := e.runIn(t, api, dir, "expenses", "download", "doc_other"); code != 0 || out != "doc_other.jpg\n" {
+		t.Errorf("a doc_ code without a findoc falls back to the old route: %d %q %q", code, out, errOut)
+	}
+	if out, errOut, code := e.runIn(t, api, dir, "expenses", "download", "doc_gone"); code != 1 || out != "" || !strings.Contains(errOut, "findoc_ code") {
+		t.Errorf("a failing old route must point to the findoc codes: %d %q %q", code, out, errOut)
 	}
 	if out, errOut, code := e.runIn(t, api, dir, "expenses", "download", "findoc_exp1"); code != 0 || out != "factura hosting.pdf\n" || readIn(t, dir, "factura hosting.pdf") != "%PDF-1.4 findoc_exp1" {
 		t.Errorf("expenses download findoc: %d %q %q", code, out, errOut)

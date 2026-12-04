@@ -213,6 +213,10 @@ func (c *Client) GetProcessingDocumentFile(findoc string) (*ProcessingDocumentFi
 }
 
 func (c *Client) DownloadProcessingDocument(findoc string, original bool) (*DownloadedFile, error) {
+	return c.downloadProcessing(findoc, original, "/expenses")
+}
+
+func (c *Client) downloadProcessing(findoc string, original bool, referer string) (*DownloadedFile, error) {
 	code, err := pathCode(findoc)
 	if err != nil {
 		return nil, err
@@ -221,7 +225,7 @@ func (c *Client) DownloadProcessingDocument(findoc string, original bool) (*Down
 	if original {
 		path += "?original=true"
 	}
-	return c.downloadNamed(path, "/expenses", "document")
+	return c.downloadNamed(path, referer, "document")
 }
 
 func (c *Client) DeleteProcessingDocument(findoc string) error {

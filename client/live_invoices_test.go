@@ -8,9 +8,6 @@ import (
 	"testing"
 )
 
-// Read-only checks of the invoice endpoints. Never calls mark-paid,
-// mark-unpaid or cancel
-
 func liveRevenues(t *testing.T, c *Client) []Revenue {
 	t.Helper()
 	resp, err := c.ListRevenues(0, 100, "")
@@ -70,7 +67,6 @@ func TestLiveInvoiceDownloadsAndPreCancel(t *testing.T) {
 	c := liveClient(t)
 	revenues := liveRevenues(t, c)
 
-	// The list is newest first and only the newest invoice is deletable
 	pre, err := c.PreCancelInvoice(revenues[0].UniqueCode)
 	if err != nil {
 		t.Fatalf("PreCancelInvoice: %v", err)
@@ -113,9 +109,10 @@ func TestLiveInvoiceDownloadsAndPreCancel(t *testing.T) {
 			}
 			xmlDone = true
 		}
-		if opts.Has(InvoiceFormatOriginal) && opts.DocumentCode != nil {
-			if _, err := c.DownloadInvoiceOriginal(*opts.DocumentCode); err != nil {
-				t.Errorf("original download: %v", err)
+		if opts.Has(InvoiceFormatOriginal) {
+			rev := r
+			if _, err := c.DownloadInvoiceOriginal(opts, &rev); err != nil {
+				t.Errorf("original download of %s: %v", r.UniqueCode, err)
 			}
 		}
 	}

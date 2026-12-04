@@ -60,7 +60,7 @@ All API endpoints are under `https://falcon.solo.ro`:
 | `/proxy/accounting/revenues/summary` | GET | Revenue document counts |
 | `/proxy/accounting/revenues/queued` | POST | List queued revenue documents |
 | `/proxy/accounting/revenues/rejected` | POST | List rejected revenue documents |
-| `/proxy/accounting/revenues/{id}` | DELETE | Delete a queued or rejected revenue document |
+| `/proxy/accounting/revenues/{id}` | DELETE | Delete a queued or rejected revenue document that has no `DocumentUniqueCode`, otherwise `DELETE /api/processing-documents/{findoc}` like the web |
 | `/proxy/accounting/invoices/load/{code}` | GET | Invoice header and line items |
 | `/proxy/accounting/invoices/download-options/{code}` | GET | Which invoice files exist (InternalPdf, InternalXml, ExternalFile) |
 | `/proxy/accounting/invoices/download/{code}` | GET | Invoice PDF |
@@ -106,7 +106,7 @@ All API endpoints are under `https://falcon.solo.ro`:
 | `/api/documents/registration-documents` | GET | Documente PFA sections |
 | `/api/documents/download/{code}` | GET | Declaration or PFA file (unknown codes answer an empty 200) |
 | `/api/documents/download-bulk/{documentTypeCode}` | GET | Archive of one Documente PFA section, Referer `/documents/company`, only used for sections with more than one file like the web |
-| `/api/financial-documents/download/{documentCode}` | GET | Original of an expense, revenue or external invoice document |
+| `/api/financial-documents/download/{documentCode}` | GET | Removed by SOLO.ro (404 HTML since December 2026), kept only as a last fallback for `doc_` codes with no findoc. Downloads go through `/api/processing-documents/{findoc}/download` using `FindocsDocumentCode` (expenses, revenues, invoice download-options) or `DocumentUniqueCode` (revenue queue and rejected) |
 | `/api/referral/campaign` | GET | Referral code and prizes |
 | `/api/referral/rewards` | GET | Earned and pending referral rewards |
 | `/api/local-storage/upload/{uploadID}` | POST | Multipart file upload |

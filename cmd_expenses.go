@@ -340,11 +340,17 @@ func downloadExpenseDocument(args []string) {
 		}
 	}
 
+	if !isFindoc(code) {
+		if findoc := resolveFindoc(c, cfg.PageSize, code); findoc != "" {
+			code = findoc
+		}
+	}
+
 	fmt.Fprintf(os.Stderr, "Downloading expense document %s...\n", code)
 	if !isFindoc(code) {
 		f, err := c.DownloadFinancialDocument(code)
 		if err != nil {
-			exitErr(err)
+			exitErr(fmt.Errorf("%w\nSOLO.ro now serves documents by their findoc_ code, take it from solo-cli expenses, queue, expenses rejected or revenues queue", err))
 		}
 		if err := saveDownload(f, code, flags); err != nil {
 			exitErr(err)
@@ -363,6 +369,27 @@ func downloadExpenseDocument(args []string) {
 	if err := saveDownload(f, base, flags); err != nil {
 		exitErr(err)
 	}
+}
+
+func resolveFindoc(c *client.Client, pageSize int, documentCode string) string {
+	if e, err := c.FindExpenseByDocumentCode(pageSize, documentCode); err == nil && e != nil && e.FindocsDocumentCode != "" {
+		return e.FindocsDocumentCode
+	}
+	if queue, err := c.ListAllQueuedRevenues(pageSize, ""); lookupErr(err) == nil {
+		for _, q := range queue {
+			if q.DocumentCode == documentCode && q.DocumentUniqueCode != "" {
+				return q.DocumentUniqueCode
+			}
+		}
+	}
+	if rejected, err := c.ListAllRejectedRevenues(pageSize); lookupErr(err) == nil {
+		for _, r := range rejected {
+			if r.DocumentCode == documentCode && r.DocumentUniqueCode != "" {
+				return r.DocumentUniqueCode
+			}
+		}
+	}
+	return ""
 }
 
 func isFindoc(code string) bool {

@@ -19,8 +19,6 @@ const invoiceUsage = `Usage:
   solo-cli invoice delete <code> [-y]               Delete the last issued invoice
 <code> is the invoice code, the last column of solo-cli revenues`
 
-// runInvoice handles "invoice <code>" and its action subcommands. Arguments
-// are checked before signing in
 func runInvoice(args []string) {
 	flags, err := parseCmdFlags(args)
 	if err != nil {
@@ -96,8 +94,6 @@ func invoiceUsageErr(msg string) {
 	os.Exit(1)
 }
 
-// parsePaymentDay reads the optional YYYY-MM-DD argument, default today.
-// Future dates are refused like the app's date picker does
 func parsePaymentDay(args []string, now time.Time) (time.Time, error) {
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.Local)
 	if len(args) == 0 {
@@ -113,8 +109,6 @@ func parsePaymentDay(args []string, now time.Time) (time.Time, error) {
 	return day, nil
 }
 
-// downloadFormat picks the format from --xml / --original and returns the
-// remaining arguments
 func downloadFormat(args []string) (string, []string, error) {
 	format := client.InvoiceFormatPDF
 	var rest []string
@@ -193,8 +187,6 @@ func showInvoice(c *client.Client, code string) error {
 	return nil
 }
 
-// invoiceLabel is the serial of an invoice for messages, the code when the
-// invoice could not be loaded
 func invoiceLabel(inv *client.InvoiceDetail, code string) string {
 	if inv != nil && inv.SerialCode != "" {
 		return inv.SerialCode
@@ -256,7 +248,6 @@ func markInvoiceUnpaid(c *client.Client, code string, yes bool) error {
 func downloadInvoice(c *client.Client, code, format string, flags cmdFlags) error {
 	opts, optsErr := c.GetInvoiceDownloadOptions(code)
 	if optsErr == nil {
-		// External invoices have no SOLO PDF, their file is the original
 		if format == client.InvoiceFormatPDF && !opts.Has(client.InvoiceFormatPDF) && opts.Has(client.InvoiceFormatOriginal) {
 			fmt.Fprintln(os.Stderr, "This invoice was uploaded, downloading the original file")
 			format = client.InvoiceFormatOriginal
@@ -288,10 +279,11 @@ func downloadInvoice(c *client.Client, code, format string, flags cmdFlags) erro
 		if optsErr != nil {
 			return optsErr
 		}
-		if opts.DocumentCode == nil || *opts.DocumentCode == "" {
-			return errors.New("SOLO.ro did not return the document code of the original file")
+		var rev *client.Revenue
+		if opts.FindocsDocumentCode == nil || *opts.FindocsDocumentCode == "" {
+			rev, _ = c.FindRevenueByCode(code)
 		}
-		f, err = c.DownloadInvoiceOriginal(*opts.DocumentCode)
+		f, err = c.DownloadInvoiceOriginal(opts, rev)
 	default:
 		f, err = c.DownloadInvoicePDF(code)
 	}

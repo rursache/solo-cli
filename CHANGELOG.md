@@ -1,3 +1,9 @@
+## [Unreleased]
+
+### Fixed
+- **Document downloads**: SOLO.ro removed the old document download route, so `invoice download --original` and `expenses download <doc_ code>` failed with a 404. They now download through the document's `findoc_` code: an uploaded invoice uses the code SOLO.ro returns with the invoice, a `doc_` code is matched to its expense or revenue document first and only codes SOLO.ro has no `findoc_` for still try the old route, with a hint to use the `findoc_` code if that fails
+- **Revenue documents**: `revenues queue` and `revenues rejected` show the `findoc_` code when SOLO.ro sends one, `revenues delete` accepts it as well as the ID and deletes such documents through the same API as the web
+
 ## [1.9.0]
 
 SOLO.ro redesigned the Cheltuieli tab on 4 December 2026 and moved expenses, the processing queue and rejected documents to new endpoints. solo-cli now follows them

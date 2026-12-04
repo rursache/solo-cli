@@ -51,9 +51,6 @@ func TestInvoiceCodeValidation(t *testing.T) {
 		if err := c.CancelInvoice(code); err == nil {
 			t.Errorf("CancelInvoice(%q) must fail", code)
 		}
-		if _, err := c.DownloadInvoiceOriginal(code); err == nil {
-			t.Errorf("DownloadInvoiceOriginal(%q) must fail", code)
-		}
 	}
 }
 
@@ -74,6 +71,9 @@ func TestInvoiceDownloads(t *testing.T) {
 		case "/api/financial-documents/download/doc_x":
 			w.Header().Set("Content-Type", "image/jpeg")
 			w.Write([]byte("\xFF\xD8\xFF\xE0"))
+		case "/api/processing-documents/findoc_opt/download", "/api/processing-documents/findoc_rev/download":
+			w.Header().Set("Content-Type", "image/png")
+			w.Write([]byte("\x89PNG " + r.URL.Path))
 		default:
 			http.NotFound(w, r)
 		}
@@ -93,8 +93,20 @@ func TestInvoiceDownloads(t *testing.T) {
 	if f, err := c.DownloadInvoiceXML(testInvoiceCode); err != nil || f.Extension() != "xml" {
 		t.Errorf("xml: %v, %+v", err, f)
 	}
-	if f, err := c.DownloadInvoiceOriginal("doc_x"); err != nil || f.Extension() != "jpg" {
-		t.Errorf("original: %v, %+v", err, f)
+	s := func(v string) *string { return &v }
+	f, err := c.DownloadInvoiceOriginal(&InvoiceDownloadOptions{FindocsDocumentCode: s("findoc_opt"), DocumentCode: s("doc_x")}, &Revenue{FindocsDocumentCode: s("findoc_rev")})
+	if err != nil || f.Extension() != "png" || !strings.HasSuffix(string(f.Data), "findoc_opt/download") {
+		t.Errorf("original by download-options findoc: %v, %+v", err, f)
+	}
+	f, err = c.DownloadInvoiceOriginal(&InvoiceDownloadOptions{FindocsDocumentCode: s(""), DocumentCode: s("doc_x")}, &Revenue{FindocsDocumentCode: s("findoc_rev")})
+	if err != nil || !strings.HasSuffix(string(f.Data), "findoc_rev/download") {
+		t.Errorf("original by revenue findoc: %v, %+v", err, f)
+	}
+	if f, err := c.DownloadInvoiceOriginal(&InvoiceDownloadOptions{DocumentCode: s("doc_x")}, nil); err != nil || f.Extension() != "jpg" {
+		t.Errorf("original by legacy document code: %v, %+v", err, f)
+	}
+	if _, err := c.DownloadInvoiceOriginal(&InvoiceDownloadOptions{}, &Revenue{}); err == nil || !strings.Contains(err.Error(), "document code") {
+		t.Errorf("no code must fail: %v", err)
 	}
 	if _, err := c.DownloadInvoiceXML("inv_missing"); err == nil {
 		t.Error("missing XML must fail")
@@ -123,7 +135,6 @@ func TestMarkInvoicePaid(t *testing.T) {
 		}
 	}))
 
-	// A summer date gets the EEST offset, whatever zone the caller passes
 	day := time.Date(2026, 7, 15, 23, 30, 0, 0, time.FixedZone("far", -10*3600))
 	state, err := c.MarkInvoicePaid("inv_ok", day)
 	if err != nil || !state.IsPaid || state.PaymentDate != "2026-07-15T00:00:00" {

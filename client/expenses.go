@@ -187,6 +187,25 @@ func (c *Client) FindExpenseByCode(pageSize int, uniqueCode string) (*Expense, e
 	if uniqueCode == "" {
 		return nil, errors.New("missing expense code")
 	}
+	e, err := c.findExpense(pageSize, func(e Expense) bool { return strings.EqualFold(e.UniqueCode, uniqueCode) })
+	if err != nil {
+		return nil, err
+	}
+	if e == nil {
+		return nil, fmt.Errorf("no expense with code %s, see solo-cli expenses (last column)", uniqueCode)
+	}
+	return e, nil
+}
+
+func (c *Client) FindExpenseByDocumentCode(pageSize int, documentCode string) (*Expense, error) {
+	documentCode = strings.TrimSpace(documentCode)
+	if documentCode == "" {
+		return nil, errors.New("missing document code")
+	}
+	return c.findExpense(pageSize, func(e Expense) bool { return e.DocumentCode != nil && *e.DocumentCode == documentCode })
+}
+
+func (c *Client) findExpense(pageSize int, match func(Expense) bool) (*Expense, error) {
 	var found *Expense
 	_, err := fetchAll(pageSize, func(start, max int) ([]Expense, *int, error) {
 		resp, err := c.ListExpenses(start, max, "", ExpenseFilter{})
@@ -194,7 +213,7 @@ func (c *Client) FindExpenseByCode(pageSize int, uniqueCode string) (*Expense, e
 			return nil, nil, err
 		}
 		for i := range resp.Items {
-			if strings.EqualFold(resp.Items[i].UniqueCode, uniqueCode) {
+			if match(resp.Items[i]) {
 				found = &resp.Items[i]
 				return nil, nil, nil
 			}
@@ -207,5 +226,5 @@ func (c *Client) FindExpenseByCode(pageSize int, uniqueCode string) (*Expense, e
 	if err != nil && !errors.Is(err, ErrListTruncated) {
 		return nil, err
 	}
-	return nil, fmt.Errorf("no expense with code %s, see solo-cli expenses (last column)", uniqueCode)
+	return nil, nil
 }

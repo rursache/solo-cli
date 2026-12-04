@@ -22,7 +22,7 @@ func TestRevenueDocuments(t *testing.T) {
 			}
 			w.Write([]byte(`{"Items":[{"Id":11,"DocumentCode":"doc_a","DocumentName":"factura\u001b[1m.pdf","DaysPassed":2,"IsOverdue":false}],"TotalResults":null}`))
 		case r.URL.Path == "/proxy/accounting/revenues/rejected" && r.Method == "POST":
-			w.Write([]byte(`{"Items":[{"Id":12,"DocumentCode":"doc_b","DocumentName":"scan.jpg","Reason":"Ilizibil","AllowResubmit":true}],"TotalResults":null}`))
+			w.Write([]byte(`{"Items":[{"Id":12,"DocumentUniqueCode":"findoc_b","DocumentCode":"doc_b","DocumentName":"scan.jpg","Reason":"Ilizibil","AllowResubmit":true}],"TotalResults":null}`))
 		case r.URL.Path == "/proxy/accounting/revenues/11" && r.Method == "DELETE":
 			deleted = append(deleted, "11")
 		case r.URL.Path == "/proxy/accounting/revenues/13" && r.Method == "DELETE":
@@ -36,7 +36,7 @@ func TestRevenueDocuments(t *testing.T) {
 	if err != nil || len(queued.Items) != 1 {
 		t.Fatalf("ListQueuedRevenues: %v, %+v", err, queued)
 	}
-	if q := queued.Items[0]; q.Id != 11 || q.DocumentCode != "doc_a" || q.DocumentName != "factura[1m.pdf" || q.DaysPassed != 2 {
+	if q := queued.Items[0]; q.Id != 11 || q.DocumentCode != "doc_a" || q.Code() != "doc_a" || q.DocumentName != "factura[1m.pdf" || q.DaysPassed != 2 {
 		t.Errorf("queued item = %+v", q)
 	}
 
@@ -44,7 +44,7 @@ func TestRevenueDocuments(t *testing.T) {
 	if err != nil || len(rejected.Items) != 1 {
 		t.Fatalf("ListRejectedRevenues: %v, %+v", err, rejected)
 	}
-	if r := rejected.Items[0]; r.Id != 12 || r.Reason != "Ilizibil" || !r.AllowResubmit {
+	if r := rejected.Items[0]; r.Id != 12 || r.Reason != "Ilizibil" || !r.AllowResubmit || r.DocumentUniqueCode != "findoc_b" || r.Code() != "findoc_b" {
 		t.Errorf("rejected item = %+v", r)
 	}
 

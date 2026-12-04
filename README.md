@@ -143,7 +143,7 @@ solo-cli alerts                     # Active account alerts
 solo-cli revenues                   # List invoices, last column is the invoice code (alias: rev)
 solo-cli revenues queue             # Revenue documents being processed
 solo-cli revenues rejected          # Rejected revenue documents
-solo-cli revenues delete 123 -y     # Delete a queued or rejected revenue document
+solo-cli revenues delete 123 -y     # Delete a queued or rejected revenue document (ID or findoc_ code)
 solo-cli invoice <code>             # Invoice details with line items (alias: inv)
 solo-cli invoice download <code>    # Save the PDF (--xml for e-Factura, --original for uploads)
 solo-cli invoice paid <code> -y     # Mark paid today (or pass YYYY-MM-DD)

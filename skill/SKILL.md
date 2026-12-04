@@ -121,9 +121,9 @@ Output (tab-separated): invoice serial code, amount and currency, paid status (P
 
 Uploaded revenue documents:
 ```bash
-solo-cli revenues queue            # Still processing: name, days, OVERDUE, (ID: n), document code
-solo-cli revenues rejected         # Rejected: name, reason, (ID: n), document code
-solo-cli revenues delete <id> -y   # Delete a queued or rejected revenue document (mutating)
+solo-cli revenues queue            # Still processing: name, days, OVERDUE, (ID: n), document code (findoc_ when SOLO.ro sends one)
+solo-cli revenues rejected         # Rejected: name, reason, (ID: n), document code (findoc_ when SOLO.ro sends one)
+solo-cli revenues delete <id> -y   # Delete a queued or rejected revenue document by ID or findoc_ code (mutating)
 ```
 
 ### invoice <code>

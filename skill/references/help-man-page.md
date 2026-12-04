@@ -13,7 +13,7 @@ Revenues and invoices:
   revenues              List invoices, last column is the invoice code (aliases: revenue, rev)
   revenues queue        List revenue documents still being processed (aliases: queued, q)
   revenues rejected     List rejected revenue documents
-  revenues delete <id> [-y]
+  revenues delete <id or findoc_ code> [-y]
                         Delete a queued or rejected revenue document (aliases: del, rm)
   invoice <code>        Show an invoice with its lines (alias: inv)
   invoice paid <code> [YYYY-MM-DD] [-y]
@@ -276,13 +276,13 @@ Tab-separated, one line per active alert: kind (`vat`, `caen` or `procura`), tit
 solo-cli revenues                 # Invoices
 solo-cli revenues queue           # Uploaded revenue documents still processing (aliases: queued, q)
 solo-cli revenues rejected        # Rejected revenue documents
-solo-cli revenues delete <id> -y  # Delete a queued or rejected revenue document (aliases: del, rm)
+solo-cli revenues delete <id> -y  # Delete a queued or rejected revenue document, by ID or findoc_ code (aliases: del, rm)
 ```
 
 - `revenues` columns: serial code, total and currency, PAID or UNPAID, client name, invoice code. The invoice code is what `invoice` and `efactura` subcommands take. Rejected revenue documents are listed as a warning on stderr first
-- `revenues queue` columns: document name, days pending, OVERDUE or blank, `(ID: n)`, document code when set
-- `revenues rejected` columns: document name, reason, `(ID: n)`, document code when set
-- `revenues delete` only accepts ids shown by the queue or rejected lists and prints `Document deleted`
+- `revenues queue` columns: document name, days pending, OVERDUE or blank, `(ID: n)`, document code when set (the `findoc_` code when SOLO.ro sends one, `expenses download` takes it)
+- `revenues rejected` columns: document name, reason, `(ID: n)`, document code when set (the `findoc_` code when SOLO.ro sends one)
+- `revenues delete` only accepts IDs or `findoc_` codes shown by the queue or rejected lists and prints `Document deleted`. Documents with a `findoc_` code are deleted through the processing documents API, older ones by ID
 
 ### invoice command
 

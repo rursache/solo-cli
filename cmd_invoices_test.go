@@ -112,10 +112,12 @@ func TestCLIInvoiceDownload(t *testing.T) {
 		t.Errorf("both formats: %d %q", code, errOut)
 	}
 
-	// An uploaded invoice has no SOLO PDF, the default falls back to the original
 	out, errOut, code = e.run(t, api, "invoice", "download", invExt, "-o", filepath.Join(dir, "orig.png"))
 	if code != 0 || out != filepath.Join(dir, "orig.png")+"\n" || !strings.Contains(errOut, "original file") {
 		t.Errorf("external download: %d %q %q", code, out, errOut)
+	}
+	if data, _ := os.ReadFile(filepath.Join(dir, "orig.png")); string(data) != "\x89PNG findoc" {
+		t.Errorf("original must come from processing-documents, got %q", data)
 	}
 }
 

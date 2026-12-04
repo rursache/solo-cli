@@ -4,6 +4,7 @@ import "fmt"
 
 type QueuedRevenue struct {
 	Id                 int    `json:"Id"`
+	DocumentUniqueCode string `json:"DocumentUniqueCode"`
 	DocumentCode       string `json:"DocumentCode"`
 	DocumentName       string `json:"DocumentName"`
 	DocumentMimeType   string `json:"DocumentMimeType"`
@@ -19,15 +20,16 @@ type QueuedRevenueResponse struct {
 }
 
 type RejectedRevenue struct {
-	Id               int    `json:"Id"`
-	DocumentCode     string `json:"DocumentCode"`
-	DocumentName     string `json:"DocumentName"`
-	DocumentMimeType string `json:"DocumentMimeType"`
-	Reason           string `json:"Reason"`
-	AllowResubmit    bool   `json:"AllowResubmit"`
-	CreatedOn        string `json:"CreatedOn"`
-	RejectedOn       string `json:"RejectedOn"`
-	DaysPassed       int    `json:"DaysPassed"`
+	Id                 int    `json:"Id"`
+	DocumentUniqueCode string `json:"DocumentUniqueCode"`
+	DocumentCode       string `json:"DocumentCode"`
+	DocumentName       string `json:"DocumentName"`
+	DocumentMimeType   string `json:"DocumentMimeType"`
+	Reason             string `json:"Reason"`
+	AllowResubmit      bool   `json:"AllowResubmit"`
+	CreatedOn          string `json:"CreatedOn"`
+	RejectedOn         string `json:"RejectedOn"`
+	DaysPassed         int    `json:"DaysPassed"`
 }
 
 type RejectedRevenueResponse struct {
@@ -57,4 +59,19 @@ func (c *Client) DeleteRevenueDocument(id int) error {
 		return fmt.Errorf("failed to delete revenue document: %w", err)
 	}
 	return nil
+}
+
+func (q QueuedRevenue) Code() string {
+	return preferredCode(q.DocumentUniqueCode, q.DocumentCode)
+}
+
+func (r RejectedRevenue) Code() string {
+	return preferredCode(r.DocumentUniqueCode, r.DocumentCode)
+}
+
+func preferredCode(unique, code string) string {
+	if unique != "" {
+		return unique
+	}
+	return code
 }

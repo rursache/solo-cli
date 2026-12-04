@@ -11,7 +11,6 @@ import (
 	"testing"
 )
 
-// revenueMock layers the revenue and invoice endpoints over the e2e mock API
 type revenueMock struct {
 	mu   sync.Mutex
 	hits []string
@@ -64,7 +63,20 @@ func newRevenueMock(t *testing.T) (*mockAPI, *revenueMock) {
 		fmt.Fprint(w, `{"Items":[{"Id":21,"DocumentCode":"doc_q","DocumentName":"factura-client.pdf","DaysPassed":1,"IsOverdue":false}],"TotalResults":null}`)
 	})
 	mux.HandleFunc("/proxy/accounting/revenues/rejected", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprint(w, `{"Items":[{"Id":22,"DocumentCode":"doc_r","DocumentName":"poza.jpg","Reason":"Document ilizibil"}],"TotalResults":null}`)
+		fmt.Fprint(w, `{"Items":[{"Id":22,"DocumentUniqueCode":"findoc_rev_r","DocumentCode":"doc_r","DocumentName":"poza.jpg","Reason":"Document ilizibil"}],"TotalResults":null}`)
+	})
+	mux.HandleFunc("/api/processing-documents/", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodDelete {
+			m.record(r, "")
+			fmt.Fprint(w, `{"Ok":true}`)
+			return
+		}
+		if r.URL.Path == "/api/processing-documents/findoc_ext/download" {
+			w.Header().Set("Content-Type", "image/png")
+			fmt.Fprint(w, "\x89PNG findoc")
+			return
+		}
+		base.ServeHTTP(w, r)
 	})
 	mux.HandleFunc("/proxy/accounting/revenues/", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodDelete {
@@ -100,7 +112,7 @@ func newRevenueMock(t *testing.T) (*mockAPI, *revenueMock) {
 		code := strings.TrimPrefix(r.URL.Path, "/proxy/accounting/invoices/download-options/")
 		switch code {
 		case invExt:
-			fmt.Fprintf(w, `{"InvoiceCode":%q,"IsExternalDocument":true,"DocumentCode":"doc_ext","AvailableFormats":["ExternalFile"]}`, code)
+			fmt.Fprintf(w, `{"InvoiceCode":%q,"IsExternalDocument":true,"DocumentCode":"doc_ext","FindocsDocumentCode":"findoc_ext","AvailableFormats":["ExternalFile"]}`, code)
 		default:
 			fmt.Fprintf(w, `{"InvoiceCode":%q,"IsExternalDocument":false,"DocumentCode":null,"AvailableFormats":["InternalPdf"]}`, code)
 		}
@@ -109,9 +121,11 @@ func newRevenueMock(t *testing.T) (*mockAPI, *revenueMock) {
 		w.Header().Set("Content-Type", "application/pdf")
 		fmt.Fprint(w, "%PDF-1.7 mock")
 	})
-	mux.HandleFunc("/api/financial-documents/download/doc_ext", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "image/png")
-		fmt.Fprint(w, "\x89PNG mock")
+	mux.HandleFunc("/api/financial-documents/download/", func(w http.ResponseWriter, r *http.Request) {
+		m.record(r, "")
+		w.Header().Set("Content-Type", "text/html")
+		w.WriteHeader(http.StatusNotFound)
+		fmt.Fprint(w, "<html>gone</html>")
 	})
 	mux.HandleFunc("/proxy/accounting/invoices/mark-paid/", func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
@@ -161,7 +175,7 @@ func TestCLIRevenueDocuments(t *testing.T) {
 		t.Errorf("revenues queue: %d %q", code, out)
 	}
 	out, _, code = e.run(t, api, "rev", "rejected")
-	if code != 0 || out != "poza.jpg\tDocument ilizibil\t(ID: 22)\tdoc_r\n" {
+	if code != 0 || out != "poza.jpg\tDocument ilizibil\t(ID: 22)\tfindoc_rev_r\n" {
 		t.Errorf("revenues rejected: %d %q", code, out)
 	}
 
@@ -180,8 +194,20 @@ func TestCLIRevenueDocuments(t *testing.T) {
 	if code != 0 || out != "Document deleted\n" {
 		t.Errorf("delete: %d %q %q", code, out, errOut)
 	}
-	if m.count("DELETE /proxy/accounting/revenues/22") != 1 {
-		t.Errorf("hits: %v", m.hits)
+	if m.count("DELETE /api/processing-documents/findoc_rev_r") != 1 || m.count("DELETE /proxy/accounting/revenues/22") != 0 {
+		t.Errorf("a document with a DocumentUniqueCode must be deleted through processing-documents: %v", m.hits)
+	}
+	out, errOut, code = e.run(t, api, "revenues", "delete", "findoc_rev_r", "-y")
+	if code != 0 || out != "Document deleted\n" || m.count("DELETE /api/processing-documents/findoc_rev_r") != 2 {
+		t.Errorf("delete by findoc code: %d %q %q %v", code, out, errOut, m.hits)
+	}
+	out, errOut, code = e.run(t, api, "revenues", "delete", "21", "-y")
+	if code != 0 || out != "Document deleted\n" || m.count("DELETE /proxy/accounting/revenues/21") != 1 {
+		t.Errorf("a document without a DocumentUniqueCode keeps the old delete: %d %q %q %v", code, out, errOut, m.hits)
+	}
+	_, errOut, code = e.run(t, api, "revenues", "delete", "findoc_nope", "-y")
+	if code != 1 || !strings.Contains(errOut, "no queued or rejected revenue document findoc_nope") {
+		t.Errorf("unknown findoc: %d %q", code, errOut)
 	}
 
 	_, errOut, code = e.run(t, api, "revenues", "bogus")

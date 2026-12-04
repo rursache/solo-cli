@@ -2,23 +2,22 @@ package client
 
 import "fmt"
 
-// Revenue represents a single revenue/invoice item
 type Revenue struct {
-	UniqueCode         string          `json:"UniqueCode"`
-	SerialCode         string          `json:"SerialCode"`
-	ClientName         string          `json:"ClientName"`
-	IssueDate          string          `json:"IssueDate"`
-	PaymentDate        string          `json:"PaymentDate"`
-	IsPaid             bool            `json:"IsPaid"`
-	Total              float64         `json:"Total"`
-	Currency           Currency        `json:"Currency"`
-	InvoiceLocalAmount *LocalAmount    `json:"InvoiceLocalAmount"`
-	IsExternalDocument bool            `json:"IsExternalDocument"`
-	Status             *InvoiceStatus  `json:"Status"`
-	EInvoiceStatus     *EInvoiceStatus `json:"EInvoiceStatus"`
+	UniqueCode          string          `json:"UniqueCode"`
+	SerialCode          string          `json:"SerialCode"`
+	ClientName          string          `json:"ClientName"`
+	IssueDate           string          `json:"IssueDate"`
+	PaymentDate         string          `json:"PaymentDate"`
+	IsPaid              bool            `json:"IsPaid"`
+	Total               float64         `json:"Total"`
+	Currency            Currency        `json:"Currency"`
+	InvoiceLocalAmount  *LocalAmount    `json:"InvoiceLocalAmount"`
+	IsExternalDocument  bool            `json:"IsExternalDocument"`
+	FindocsDocumentCode *string         `json:"FindocsDocumentCode"`
+	Status              *InvoiceStatus  `json:"Status"`
+	EInvoiceStatus      *EInvoiceStatus `json:"EInvoiceStatus"`
 }
 
-// Currency represents a currency type
 type Currency struct {
 	Id        int    `json:"Id"`
 	Code      string `json:"Code"`
@@ -27,23 +26,20 @@ type Currency struct {
 	IsDefault bool   `json:"IsDefault"`
 }
 
-// LocalAmount represents amount in local currency
 type LocalAmount struct {
 	Amount       float64       `json:"Amount"`
 	VAT          float64       `json:"VAT"`
 	Total        float64       `json:"Total"`
 	Currency     Currency      `json:"Currency"`
-	ExchangeRate *ExchangeRate `json:"ExchangeRate"` // set on foreign currency invoices
+	ExchangeRate *ExchangeRate `json:"ExchangeRate"`
 }
 
-// InvoiceStatus represents invoice status
 type InvoiceStatus struct {
 	Code        string `json:"Code"`
 	Name        string `json:"Name"`
 	IsCancelled bool   `json:"IsCancelled"`
 }
 
-// EInvoiceStatus represents e-invoice status
 type EInvoiceStatus struct {
 	Code                 string `json:"Code"`
 	Name                 string `json:"Name"`
@@ -51,22 +47,17 @@ type EInvoiceStatus struct {
 	EnableCloudFormation bool   `json:"EnableCloudFormation"`
 }
 
-// RevenueListResponse represents response from revenue list endpoint
 type RevenueListResponse struct {
 	Items        []Revenue `json:"Items"`
 	TotalResults *int      `json:"TotalResults"`
 }
 
-// RevenueCounts represents the revenues summary response, which holds
-// document counts, not monetary totals
 type RevenueCounts struct {
 	RegisteredRevenues int `json:"RegisteredRevenues"`
 	QueuedRevenues     int `json:"QueuedRevenues"`
 	RejectedRevenues   int `json:"RejectedRevenues"`
 }
 
-// ListRevenues fetches the list of revenues/invoices, optionally filtered
-// by a server-side search query
 func (c *Client) ListRevenues(startIndex, maxResults int, search string) (*RevenueListResponse, error) {
 	reqBody := struct {
 		listRequest
@@ -84,7 +75,6 @@ func (c *Client) ListRevenues(startIndex, maxResults int, search string) (*Reven
 	return &result, nil
 }
 
-// GetRevenueCounts fetches revenue document counts for a given year
 func (c *Client) GetRevenueCounts(year int) (*RevenueCounts, error) {
 	path := "/proxy/accounting/revenues/summary"
 	if year > 0 {

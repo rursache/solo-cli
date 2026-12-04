@@ -3,14 +3,14 @@ package main
 import (
 	"fmt"
 	"os"
+	"strconv"
+	"strings"
 
 	"solo-cli/client"
 )
 
-const revenuesUsage = "Usage: solo-cli revenues [queue | rejected | delete <id> [-y]]"
+const revenuesUsage = "Usage: solo-cli revenues [queue | rejected | delete <id or code> [-y]]"
 
-// runRevenuesCmd validates the revenues subcommands for uploaded revenue
-// documents before signing in, then runs them
 func runRevenuesCmd(args []string) {
 	if len(args) == 0 {
 		withPagedClient(runRevenues)
@@ -32,12 +32,12 @@ func runRevenuesCmd(args []string) {
 		if err != nil {
 			exitErr(err)
 		}
-		id, err := parseDocumentID(flags.Args, "solo-cli revenues delete <id> [-y]")
+		ref, err := parseRevenueDocumentRef(flags.Args)
 		if err != nil {
 			exitErr(err)
 		}
 		c, cfg := setupClient()
-		if err := deleteRevenueDocument(c, cfg.PageSize, id, flags.Yes); err != nil {
+		if err := deleteRevenueDocument(c, cfg.PageSize, ref, flags.Yes); err != nil {
 			exitErr(err)
 		}
 	default:
@@ -45,7 +45,6 @@ func runRevenuesCmd(args []string) {
 	}
 }
 
-// warnRejectedRevenues mirrors the rejected expenses warning of "expenses"
 func warnRejectedRevenues(c *client.Client, pageSize int) {
 	rejected, err := c.ListAllRejectedRevenues(pageSize)
 	if lookupErr(err) != nil || len(rejected) == 0 {
@@ -53,7 +52,7 @@ func warnRejectedRevenues(c *client.Client, pageSize int) {
 	}
 	fmt.Fprintf(os.Stderr, "⚠️  %d rejected revenue document(s):\n", len(rejected))
 	for _, r := range rejected {
-		fmt.Fprintf(os.Stderr, "   • %s - %s%s\n", r.DocumentName, r.Reason, rejectedRef(r.Id, r.DocumentCode))
+		fmt.Fprintf(os.Stderr, "   • %s - %s%s\n", r.DocumentName, r.Reason, rejectedRef(r.Id, r.Code()))
 	}
 	fmt.Fprintln(os.Stderr)
 }
@@ -64,53 +63,82 @@ func listQueuedRevenues(c *client.Client, pageSize int) {
 		if q.IsOverdue {
 			overdue = "OVERDUE"
 		}
-		fmt.Printf("%s\t%d days\t%s\t(ID: %d)%s\n", q.DocumentName, q.DaysPassed, overdue, q.Id, lastColumn(q.DocumentCode))
+		fmt.Printf("%s\t%d days\t%s\t(ID: %d)%s\n", q.DocumentName, q.DaysPassed, overdue, q.Id, lastColumn(q.Code()))
 	}
 }
 
 func listRejectedRevenues(c *client.Client, pageSize int) {
 	for _, r := range listed(c.ListAllRejectedRevenues(pageSize)) {
-		fmt.Printf("%s\t%s\t(ID: %d)%s\n", r.DocumentName, r.Reason, r.Id, lastColumn(r.DocumentCode))
+		fmt.Printf("%s\t%s\t(ID: %d)%s\n", r.DocumentName, r.Reason, r.Id, lastColumn(r.Code()))
 	}
 }
 
-func deleteRevenueDocument(c *client.Client, pageSize, id int, yes bool) error {
-	// The DELETE endpoint takes any revenue id, so only ids the queued or
-	// rejected lists show are accepted
-	name, err := findRevenueDocument(c, pageSize, id)
+func parseRevenueDocumentRef(args []string) (string, error) {
+	if len(args) == 1 && strings.HasPrefix(args[0], "findoc_") {
+		return args[0], nil
+	}
+	id, err := parseDocumentID(args, "solo-cli revenues delete <id or findoc_ code> [-y]")
+	if err != nil {
+		return "", err
+	}
+	return strconv.Itoa(id), nil
+}
+
+type revenueDocument struct {
+	name   string
+	id     int
+	findoc string
+}
+
+func (d revenueDocument) matches(ref string) bool {
+	return ref == strconv.Itoa(d.id) || (d.findoc != "" && ref == d.findoc)
+}
+
+func deleteRevenueDocument(c *client.Client, pageSize int, ref string, yes bool) error {
+	doc, err := findRevenueDocument(c, pageSize, ref)
 	if err != nil {
 		return err
 	}
-	if err := confirm(fmt.Sprintf("Delete revenue document %s (ID %d)?", name, id), yes); err != nil {
+	label := fmt.Sprintf("ID %d", doc.id)
+	if doc.findoc != "" {
+		label = doc.findoc
+	}
+	if err := confirm(fmt.Sprintf("Delete revenue document %s (%s)?", doc.name, label), yes); err != nil {
 		return err
 	}
-	if err := c.DeleteRevenueDocument(id); err != nil {
+	if doc.findoc != "" {
+		err = c.DeleteProcessingDocument(doc.findoc)
+	} else {
+		err = c.DeleteRevenueDocument(doc.id)
+	}
+	if err != nil {
 		return err
 	}
 	fmt.Println("Document deleted")
 	return nil
 }
 
-// findRevenueDocument returns the name of the queued or rejected revenue
-// document with the given id
-func findRevenueDocument(c *client.Client, pageSize, id int) (string, error) {
+func findRevenueDocument(c *client.Client, pageSize int, ref string) (revenueDocument, error) {
 	queue, err := c.ListAllQueuedRevenues(pageSize, "")
 	if err := lookupErr(err); err != nil {
-		return "", err
+		return revenueDocument{}, err
 	}
 	for _, q := range queue {
-		if q.Id == id {
-			return q.DocumentName, nil
+		if d := (revenueDocument{q.DocumentName, q.Id, q.DocumentUniqueCode}); d.matches(ref) {
+			return d, nil
 		}
 	}
 	rejected, err := c.ListAllRejectedRevenues(pageSize)
 	if err := lookupErr(err); err != nil {
-		return "", err
+		return revenueDocument{}, err
 	}
 	for _, r := range rejected {
-		if r.Id == id {
-			return r.DocumentName, nil
+		if d := (revenueDocument{r.DocumentName, r.Id, r.DocumentUniqueCode}); d.matches(ref) {
+			return d, nil
 		}
 	}
-	return "", fmt.Errorf("no queued or rejected revenue document with ID %d, see solo-cli revenues queue and revenues rejected", id)
+	if strings.HasPrefix(ref, "findoc_") {
+		return revenueDocument{}, fmt.Errorf("no queued or rejected revenue document %s, see solo-cli revenues queue and revenues rejected", ref)
+	}
+	return revenueDocument{}, fmt.Errorf("no queued or rejected revenue document with ID %s, see solo-cli revenues queue and revenues rejected", ref)
 }
